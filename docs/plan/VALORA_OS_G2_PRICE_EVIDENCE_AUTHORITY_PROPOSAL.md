@@ -23,6 +23,8 @@ The accepted D1–D12 rows and their rationale below are retained verbatim from 
 
 **Current boundary:** `ASSET_REVIEW → ASSET_WORKBENCH [CERTIFIED] → PRICE_EVIDENCE [RUNTIME UNAUTHORIZED] → SUPPLIER_QUOTES → SUPPLIER_SELECTION → APPRAISAL_RESULT [ALL UNAUTHORIZED]`. Live behavior stays capped at ASSET_WORKBENCH with `NO_AUTHORIZED_DOWNSTREAM_ACTION`. OS-G2 remains PARTIAL / INCOMPLETE. Product Owner acceptance, proposal review or CI success opens no runtime or later-stage gate.
 
+> **2026-11-28 scoped v2 precedence.** [D03-R1](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7240299141) and the [RT-A Physical Contract R1 clause map](VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md#8-scoped-precedence-and-document-routing) govern independent reference sources and working proof for target v2. In that scope, §§3–5 and D5/D8 do not impose mandatory `review_due_at`, periodic renewal or age-only loss of currentness. Keep original source dates, applicable facts and exact provenance. A9 D5/D8 and the existing review deadline/expiry behavior below continue to govern certified v1. Genuine operative terms including supplier-quote dates, security expiry and custody follow their owning contracts. The R1 physical design is PROPOSED and technical proof is NOT_RUN.
+
 ## 1. Authority inventory
 
 | Source | Binding scope and disposition |

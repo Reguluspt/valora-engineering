@@ -36,6 +36,16 @@ Tài sản hiện tại
 
 Việc dùng hồ sơ cũ làm căn cứ không tự copy giá cũ thành `Đơn giá hiện hành`.
 
+### D03-R1 — tái sử dụng nguồn giá tham khảo v2
+
+Theo [D03-R1 đã được PO phê duyệt](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7240299141), mỗi lần thẩm định, người dùng tự đánh giá và quyết định giữ đúng nguồn cũ, chọn nguồn khác đã có hoặc ghi nhận nguồn mới. Có thể giữ nguồn và đổi đơn giá TĐG, hoặc đổi nguồn mà giữ đơn giá TĐG. Dùng ngay bước tra cứu và chọn nguồn hiện có. Nguồn giữ nguyên được liên kết với hồ sơ mới theo đúng phạm vi, với phiên bản và chứng cứ đủ điều kiện. Giữ dữ liệu gốc, nguồn gốc, ngày ghi nhận, ngày áp dụng thực tế, phần chứng cứ được dùng và lịch sử. Ba nguồn độc lập ở §A giữ nguyên thứ tự. Giá NCC không dùng làm căn cứ xác định giá thẩm định.
+
+Giá thị trường quan sát ở thời điểm mới là một bản ghi riêng. Đính chính dữ liệu đã ghi sai tạo revision có liên kết với bản trước. Thu hồi nhắm đúng revision. Việc chọn lại nguồn cho hồ sơ khác chỉ tạo quyết định sử dụng trong hồ sơ đó. Quan sát mới không làm mất hiệu lực của hồ sơ trước đã dùng chứng cứ còn nguyên vẹn. Đính chính, thu hồi hoặc lỗi chứng cứ thật chỉ làm thay đổi trạng thái của các chứng cứ và xác nhận đang phụ thuộc vào chúng. Kết quả hồ sơ đã hoàn thành giữ nguyên.
+
+V2 không yêu cầu `review_due_at` với nguồn tham khảo, không tự đặt mốc 30/90/365 ngày hay ngày thay thế và không tự loại nguồn chỉ vì đã cũ. Không thêm nút gia hạn, xác nhận hiệu lực định kỳ, bảng theo dõi hết hạn hoặc cấp phê duyệt. Hiển thị đúng giá lịch sử, ngày và điều kiện thực tế của nguồn. Điều kiện còn hiệu lực của báo giá NCC thực tế, phiên bảo mật và lưu giữ chứng cứ theo hợp đồng sở hữu tương ứng. Quy tắc hiện hành của v1 tiếp tục áp dụng cho v1.
+
+Dùng trạng thái và quyền từng thao tác do server trả về. Giữ bản nháp khi cần khôi phục, hiển thị lý do và dùng biên nhận khi chưa biết kết quả lệnh. Giữ một lần xác nhận công việc nguồn giá và đơn giá TĐG trước NCCQ, rồi một lần xác nhận hoàn thành hồ sơ tại APPRAISAL_RESULT. Xem [RT-A Physical Contract R1](../plan/VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md#3-d03-r1-source-selection-and-currentness) cho thiết kế v2 và phạm vi áp dụng.
+
 > **NCCQ Iteration 7 — 2026-11-28.** Theo [quyết định PO #252](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7232992154), §§C–G dưới đây lưu các quy tắc trước Iteration 7. Thiết kế đích chỉ dùng giá NCC cho thủ tục và Bảng 2, một bảng mỗi nhóm với đúng ba slot và revision thật đã xác nhận. Giá NCC không thuộc nguồn/chứng cứ thẩm định và không dùng làm ngưỡng, cảnh báo hoặc căn cứ chỉnh đơn giá TĐG. §§A–B tiếp tục chi phối nguồn độc lập và giá Kết quả thẩm định của hồ sơ cũ. Xác nhận công việc nguồn và đơn giá TĐG trước NCCQ, còn `Chấp nhận làm cơ sở` thuộc [xác nhận hoàn thành hồ sơ theo #222](https://github.com/Reguluspt/valora-engineering/issues/222#issuecomment-6527664352). Giữ routing và các hold hiện hành khi vị trí chốt hồ sơ và checkpoint lựa chọn còn mở. Xem [Workflow v2](VALORA_NCCQ_WORKFLOW_CONTRACT_V2.md).
 
 ## C. Vai trò của giá nhà cung cấp
