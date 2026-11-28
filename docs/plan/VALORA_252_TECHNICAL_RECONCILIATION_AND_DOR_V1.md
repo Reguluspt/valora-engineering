@@ -2,6 +2,8 @@
 
 **Status:** AUTH-01-RO static reconciliation accepted. Successor v1.2 target decisions are PO-accepted. AUTH-02 authority-file certification is pending. All B01–B10 are OPEN and runtime DoR is NOT READY. Certified SUPPLIER_QUOTES v1 remains the cap.
 
+> **2026-11-28 authority update.** The original AUTH-02 and UAT preparation text remains below. [AUTH-02](https://github.com/Reguluspt/valora-engineering/pull/264#issuecomment-7238851456) is CERTIFIED. [#203 disposition](https://github.com/Reguluspt/valora-engineering/issues/203#issuecomment-7238885579) is BLOCKED (business UAT NOT ACCEPTED), satisfying only the B10 disposition prerequisite. [RT-A RO](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7239783032) is ACCEPTED_STATIC_WITH_ERRATA. D01-A/D02-A/D03-R1 are APPROVED. [Physical Contract R1](VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md) is PROPOSED, docs certification PENDING, technical proof NOT_RUN. B01–B10 remain OPEN, RT-A and all runtime DoR remain NOT READY, ADR0051 remains PROPOSED and the cap stays SUPPLIER_QUOTES v1.
+
 [Successor v1.2](VALORA_252_SUCCESSOR_ADR_DRAFT_v1.2.md) · [Profile](../design/VALORA_OFFICIAL_CASE_PROFILE_CONTRACT_V1.md) · [AUTH-02 authorization](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7236521543) · [Accepted AUTH-01-RO](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7236500427). Technical sources, proposed commands, future tests and per-owner evidence below are tied to those receipts and the pinned baseline.
 
 ## F01–F04 reconciled requirements
@@ -74,6 +76,8 @@ T01–T17 map to the [pinned source index](#pinned-source-index) below. They des
 5. Target v2 graph is acyclic **if** the current writer/review capabilities remain available independent of stale downstream state and selected-working-proof commands depend only on structural readiness/current selected evidence. Then after A7/A8 recovery and one working set confirmation, quote prep can resume; actual quote eligibility calculated separately. No v1 qualifying acceptance command may be used to satisfy v2. Require integrated route/UI and PostgreSQL recovery test, including stale global writable, scoped withdrawals, concurrent edits, protected manual drafts, prior-negative hold, unchanged actual quote, no extra approval and receipt replays. If frontend or writer requires a later COMPLETE to repair earlier proof, STOP and reconcile. No removal of A7/A8 proof or hidden bypass. This is static conditional proof, not a claim that v2 is currently deadlock-free.
 
 ## Clause-specific supersession
+
+> **2026-11-28 RT-A R1 precedence.** Use the [R1 clause map](VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md#8-scoped-precedence-and-document-routing) for F02/F03, T05, the A9 row, the proposed physical interfaces and the target assertions. D03-R1 supersedes generic source-review deadlines and age-only invalidation in target v2 working proof. Retain exact transitive dependencies and all-target checks. Actual quotation/custody, security and other genuine operative conditions follow owning contracts. Preserve v1 deadlines, existing assertion IDs and baseline meaning. Under D01-A, RT-A's proposed cohort is isolated synthetic no-quote DRAFT only. Actual adoption stays with B04/RT-C.
 
 Use the [pinned source IDs](#pinned-source-index) and [later PO authority](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7235528474) for the target clauses below. The v1 runtime and historical proposals, records and certificates retain their original scope. ADR 0051 remains PROPOSED. The target requires owning contract evidence and separately authorized activation.
 
@@ -155,6 +159,8 @@ The policy resolver must agree across providers, commands, old binaries and rece
 
 ## Acceptance and assertion mapping
 
+> **2026-11-28 target assertion update.** [R1 P01–P10](VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md#7-p01p10-proof-plan) and the [D03-R1 authority](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7240299141) qualify AC01–04/08–09/13–16/22/24 for target v2. In particular AC04 tests age-only non-invalidation and actual correction, withdrawal and integrity holds. Preserve v1 deadline tests and use genuine time conditions only in their owning scopes. AC15/16/24 apply the no-quote RT-A cohort; actual adoption is later. AC23 remains finalization at RT-D. AC28's #203 disposition prerequisite is satisfied, with its real document and protected-boundary proof still open.
+
 Future criteria, **NOT RUN**. The [PM mapping](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7236200519) supplies each target test and owning package. The [accepted independent assertion delta](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7236500427) distinguishes positive v1 assertions, comparison seeds and target gaps. Source IDs resolve to the [exact baseline anchors](#pinned-source-index). The inherited [Profile matrix](../design/VALORA_OFFICIAL_CASE_PROFILE_CONTRACT_V1.md#6-acceptance-matrix-tương-lai--not-run) covers PC01–PC14. Connect AC13/14/24 to metadata access/CAS and policy isolation, AC18/23 to independent result vs declared value, and AC28 to actually used template fields.
 
 | ID | Target acceptance | Future test and owner | Static baseline assertions | Additional target proof required |
@@ -234,6 +240,8 @@ DoR key (Operating Protocol v2): D1 certified predecessor; D2 accepted authority
 AUTH-01-RO acceptance → AUTH-02 docs authority certification → separate #203 disposition → separately authorized runtime with prerequisites satisfied. Preserve RT-A → RT-B → narrow DOC-Q → RT-C → RT-D. The [Profile](../design/VALORA_OFFICIAL_CASE_PROFILE_CONTRACT_V1.md) is sliced by actual fields and registry needs of each authorized document consumer. Keep #199/R2 protected and quote/source write holds on #203. Later report, certificate, document acceptance and release have their own gates. #222 carry-forward and Draft #147 stay separate. No runtime package can proceed until its D1–D10 and [blockers](#open-blockers) are resolved with owning evidence.
 
 ## Open blockers
+
+> **2026-11-28 disposition update.** B10 remains OPEN. Its #203 prerequisite is SATISFIED by the [recorded BLOCKED disposition](https://github.com/Reguluspt/valora-engineering/issues/203#issuecomment-7238885579); approved environment, exact predecessor evidence and cross-gate authority remain required. See the [RT-A R1 D1–D10 and B01–B10 map](VALORA_252_RT_A_PHYSICAL_CONTRACT_R1.md#9-definition-of-ready-and-proof-ownership).
 
 All rows are **OPEN**. Each package also requires an authorized task, certified prerequisites, applicable environment/evidence and all DoR criteria satisfied. The table assigns proof to the owning packages without granting implementation or activation authority.
 
