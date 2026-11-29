@@ -15,6 +15,7 @@ from app.api.auth import expiry_as_utc, raise_401
 from app.core.audit import log_audit_event
 from app.core.rbac import derive_effective_permissions, require_permission
 from app.db.session import SessionLocal, engine
+from app.modules.project_master_data.application.case_policy import enroll_dormant_case_policy
 from app.modules.project_master_data.models import (
     AuditEvent,
     OrganizationProfile,
@@ -204,6 +205,9 @@ def create_preliminary_request(principal: Principal, payload: CreatePreliminaryR
                         )
                     )
                     db.flush()
+                    enroll_dormant_case_policy(
+                        db, organization_id=principal.organization_id, project_id=project_id
+                    )
                     log_audit_event(
                         db,
                         "ProjectCreated",
