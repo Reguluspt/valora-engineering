@@ -14,6 +14,7 @@ from app.api.auth import get_current_session, session_incarnation, validate_csrf
 from app.modules.project_master_data.preliminary_project_create_schemas import (
     CreatePreliminaryRequest, PreliminaryCreateResponse, request_uuid,
 )
+from app.modules.project_master_data.application.case_policy import enroll_dormant_case_policy
 from app.modules.project_master_data.application.preliminary_project_create_service import (
     Principal, create_preliminary_request, recover_preliminary_request,
 )
@@ -274,8 +275,14 @@ def create_project(
         signer_profile_id=payload.signer_profile_id,
         created_by=current_user.id
     )
-    db.add(project)
-    db.commit()
+    try:
+        db.add(project)
+        db.flush()
+        enroll_dormant_case_policy(db, organization_id=org_id, project_id=project.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(project)
 
     # 6. Audit log

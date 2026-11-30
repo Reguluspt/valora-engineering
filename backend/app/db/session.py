@@ -19,6 +19,10 @@ SessionLocal = sessionmaker(
 )
 
 
+def _open_guarded_case_session() -> Session:
+    return SessionLocal(bind=engine.execution_options(isolation_level="READ COMMITTED"))
+
+
 def get_db() -> Generator[Session, None, None]:
     """Dependency helper to yield a database session and ensure it is closed after use."""
     db = SessionLocal()
