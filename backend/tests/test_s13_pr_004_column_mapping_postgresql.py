@@ -474,7 +474,14 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
         "fk_source_artifact_creator_tenant",
         "fk_workbook_structure_creator_tenant",
     }
+    rt_a_tables = (
+        "project_case_policy_journal",
+        "price_work_command_receipts",
+        "project_case_cutover_admissions",
+        "project_case_policy",
+    )
     later_tables = (
+        *rt_a_tables,
         "preliminary_project_create_receipts",
         "quotation_document_import_receipts",
         "quotation_document_import_requests",
@@ -543,6 +550,28 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
             connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
             Base.metadata.create_all(connection)
             operations = Operations(MigrationContext.configure(connection))
+            inspector = inspect(connection)
+            rt_a_targets = {*rt_a_tables, "project_asset_review_seals"}
+            assert {
+                (table, fk["name"], fk["referred_table"])
+                for table in rt_a_tables
+                for fk in inspector.get_foreign_keys(table)
+                if fk["referred_table"] in rt_a_targets
+            } == {
+                ("project_case_policy", "fk_rt_policy_current_journal", "project_case_policy_journal"),
+                ("project_case_policy_journal", "fk_rt_journal_policy", "project_case_policy"),
+                ("project_case_policy_journal", "fk_rt_journal_receipt", "price_work_command_receipts"),
+                ("project_case_policy_journal", "fk_rt_journal_seal", "project_asset_review_seals"),
+                ("price_work_command_receipts", "fk_rt_receipt_journal", "project_case_policy_journal"),
+                ("price_work_command_receipts", "fk_rt_receipt_admission", "project_case_cutover_admissions"),
+            }
+            # Break both cycles so the journal can be dropped before its referenced tables.
+            operations.drop_constraint(
+                "fk_rt_policy_current_journal", "project_case_policy", type_="foreignkey"
+            )
+            operations.drop_constraint(
+                "fk_rt_receipt_journal", "price_work_command_receipts", type_="foreignkey"
+            )
             operations.drop_constraint(
                 "fk_aw_confirmation_reversal", "project_asset_workbench_confirmations", type_="foreignkey"
             )
@@ -550,7 +579,7 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
                 table = Base.metadata.tables.get(table_name)
                 if table is not None:
                     table.drop(connection, checkfirst=True)
-            assert "preliminary_project_create_receipts" not in inspect(connection).get_table_names()
+            assert set(later_tables).isdisjoint(inspect(connection).get_table_names())
             # This historical migration owns the Customer unique target; the
             # later G1.1A Project FK is outside its schema slice.
             operations.drop_constraint(

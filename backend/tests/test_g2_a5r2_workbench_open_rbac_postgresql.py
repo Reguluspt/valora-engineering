@@ -26,6 +26,8 @@ from app.modules.project_master_data.models import (
 
 PREDECESSOR = "a4b5c6d7e8f9"
 REVISION = "b5c6d7e8f9a0"
+SUCCESSOR = "a2252c0f0001"
+RECONCILE_PERMISSION = "project:preliminary_analysis:reconcile"
 EVENT = "G2A5R2StandardOperatorWorkbenchOpenGrantAdded"
 PERMISSION = "workbench:open"
 TARGET_ROLES = {"owner", "appraiser"}
@@ -86,6 +88,10 @@ def _roles(engine):
     return {code: (role_id, permissions) for role_id, code, permissions in rows}
 
 
+def _permissions_by_code(roles):
+    return {code: permissions for code, (_, permissions) in roles.items()}
+
+
 def _audit(engine):
     with engine.connect() as connection:
         return connection.execute(text(
@@ -129,7 +135,7 @@ def _assert_provenance(engine, before):
             "added_permissions": [] if PERMISSION in permissions else [PERMISSION]}
 
 
-def _assert_production_endpoints(engine):
+def _assert_production_endpoints(engine, historical_permissions):
     connection = engine.connect()
     transaction = connection.begin()
     db = Session(bind=connection, join_transaction_mode="create_savepoint")
@@ -162,8 +168,10 @@ def _assert_production_endpoints(engine):
         db.commit()
         db.expire_all()
         for code, user in users.items():
-            assert (PERMISSION in derive_effective_permissions(user, db)) == (
-                code.removeprefix("cross_") in TARGET_ROLES)
+            role_code = code.removeprefix("cross_")
+            effective = derive_effective_permissions(user, db)
+            assert effective == set(historical_permissions[role_code])
+            assert (PERMISSION in effective) == (role_code in TARGET_ROLES)
 
         def override_get_db():
             yield db
@@ -235,12 +243,30 @@ def test_exact_grant_provenance_production_sessions_and_downgrade():
         assert all(PERMISSION not in before[code][1] for code in STANDARD_ROLES)
         _alembic(database_url, "upgrade", REVISION)
         _assert_head(engine, REVISION)
-        _assert_delta(before, _roles(engine))
+        after = _roles(engine)
+        _assert_delta(before, after)
         _assert_provenance(engine, before)
-        _assert_production_endpoints(engine)
+        historical_permissions = _permissions_by_code(after)
         _alembic(database_url, "downgrade", PREDECESSOR)
         _assert_head(engine, PREDECESSOR)
         assert _roles(engine) == before
+
+    with _isolated_database() as (successor_url, successor_engine):
+        assert successor_url.database != database_url.database
+        _alembic(successor_url, "upgrade", SUCCESSOR)
+        _assert_head(successor_engine, SUCCESSOR)
+
+        # d08a254f001a added the reconcile grant to owner after the A5R2 revision.
+        # Verify that delta and restore the historical grant set for the API scenario.
+        successor_roles = _roles(successor_engine)
+        expected_successor_permissions = historical_permissions | {
+            "owner": [*historical_permissions["owner"], RECONCILE_PERMISSION],
+        }
+        assert _permissions_by_code(successor_roles) == expected_successor_permissions
+        with successor_engine.begin() as connection:
+            _set_permissions(connection, successor_roles["owner"][0], historical_permissions["owner"])
+        assert _permissions_by_code(_roles(successor_engine)) == historical_permissions
+        _assert_production_endpoints(successor_engine, historical_permissions)
 
 
 def test_preexisting_target_and_admin_grants_are_preserved():
