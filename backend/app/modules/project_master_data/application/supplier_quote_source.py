@@ -27,13 +27,12 @@ def run_storage(coroutine):
 def retained_source(db, *, org_id, project_id, document_id, revision_id, locked=False):
     scope = dict(organization_id=org_id, project_id=project_id, document_id=document_id)
     head_query = db.query(DocumentRevisionCurrentHead).filter_by(**scope).populate_existing()
-    revision_query = db.query(DocumentRevision).filter_by(**scope, id=revision_id).populate_existing()
-    binding_query = db.query(StorageObjectBinding).filter_by(**scope, document_revision_id=revision_id).populate_existing()
     if locked:
         head_query = head_query.with_for_update(read=True)
-        revision_query = revision_query.with_for_update(read=True)
-        binding_query = binding_query.with_for_update(read=True)
-    head, revision, binding = head_query.first(), revision_query.first(), binding_query.first()
+    head = head_query.first()
+    # Finalized history is immutable. The scoped head lock fences advancement while it is read.
+    revision = db.query(DocumentRevision).filter_by(**scope, id=revision_id).populate_existing().first()
+    binding = db.query(StorageObjectBinding).filter_by(**scope, document_revision_id=revision_id).populate_existing().first()
     if not revision or not binding:
         return None, False
     proof = dict(binding_id=str(binding.id), revision_id=str(revision.id), document_id=str(document_id),

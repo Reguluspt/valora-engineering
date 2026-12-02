@@ -12,6 +12,7 @@ from app.db.mixins import utc_now
 from app.modules.project_master_data.models import Supplier, Currency
 from app.modules.project_master_data.supplier_quote_models import SupplierQuoteFact as Fact, SupplierQuoteItem as Item, SupplierQuoteReceipt as Receipt
 from app.modules.project_master_data.supplier_quote_schemas import COMMAND_SCHEMAS, QuoteTerms
+from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest, lock_project, resolve_authority, require_mutation_actor
 from app.modules.project_master_data.application.asset_review_line_commands import require_line_access, conflict
 from app.modules.project_master_data.application.asset_workbench_authority import request_digest
@@ -83,6 +84,7 @@ def execute(db, *, actor, org_id, project_id, request):
         if (receipt.organization_id != org_id or receipt.project_id != project_id or receipt.actor_user_id != persisted.id or receipt.request_sha256 != digest):
             conflict("supplier_quote_command_reuse_conflict")
         return response(snapshot, receipt, True)
+    require_v1_case_mutation(db, snapshot.project)
     if value(snapshot.project.status) != "draft":
         raise HTTPException(400, detail="Project must be DRAFT")
     prior = state.heads.get(request.quote_id)

@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.audit import log_audit_event
 from app.db.mixins import utc_now
+from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.application.asset_review_authority import lock_project, resolve_authority, canonical_digest
 from app.modules.project_master_data.application.asset_review_line_commands import require_line_access, conflict
 from app.modules.project_master_data.application.asset_review_provider import evaluate_asset_review_provider
@@ -59,6 +60,7 @@ def _execute(db, *, actor, org_id, project_id, request):
         if receipt.project_id != project_id or receipt.actor_user_id != persisted.id or receipt.request_sha256 != digest:
             conflict("asset_workbench_command_reuse_conflict")
         return _response(snapshot, receipt, replayed=True)
+    require_v1_case_mutation(db, snapshot.project)
     if value(snapshot.project.status) != "draft":
         raise HTTPException(400, detail="Project must be DRAFT")
     if (request.expected_project_row_version != snapshot.project.row_version

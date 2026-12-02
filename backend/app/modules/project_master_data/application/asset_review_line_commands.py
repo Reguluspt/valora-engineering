@@ -12,6 +12,7 @@ from app.db.mixins import utc_now
 from app.modules.project_master_data.asset_review_line_schemas import (
     ValidateProjectAssetLineRequest, DecideProjectAssetLineReviewRequest, LineCommandResult,
 )
+from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.application.asset_review_authority import (
     canonical_digest, lock_project, require_mutation_actor, resolve_authority,
 )
@@ -124,6 +125,7 @@ def _execute(db, *, actor, org_id, project_id, line_id, request):
                 or receipt.actor_user_id != persisted.id or receipt.request_sha256 != request_digest):
             conflict("asset_review_command_reuse_conflict")
         return _receipt_response(db, snapshot, receipt, replayed=True)
+    require_v1_case_mutation(db, snapshot.project)
     if value(snapshot.project.status) != "draft":
         raise HTTPException(400, detail="Project must be DRAFT")
     if request.expected_case_version != snapshot.case_version or request.expected_row_version != line.row_version:

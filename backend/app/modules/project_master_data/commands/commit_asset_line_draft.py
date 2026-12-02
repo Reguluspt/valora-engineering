@@ -4,6 +4,7 @@ from typing import List, Dict, Any, Optional
 from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
+from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.models import (
     User,
     Project,
@@ -270,6 +271,8 @@ def execute_commit_asset_line_draft(
                 "retryable": False,
             },
         )
+
+    require_v1_case_mutation(db, project)
 
     # 3. Resolve active session
     active_sess = (

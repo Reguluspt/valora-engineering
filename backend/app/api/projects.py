@@ -14,7 +14,11 @@ from app.api.auth import get_current_session, session_incarnation, validate_csrf
 from app.modules.project_master_data.preliminary_project_create_schemas import (
     CreatePreliminaryRequest, PreliminaryCreateResponse, request_uuid,
 )
-from app.modules.project_master_data.application.case_policy import enroll_dormant_case_policy
+from app.modules.project_master_data.application.case_policy import (
+    enroll_dormant_case_policy,
+    lock_case_project,
+    require_v1_case_mutation,
+)
 from app.modules.project_master_data.application.preliminary_project_create_service import (
     Principal, create_preliminary_request, recover_preliminary_request,
 )
@@ -888,6 +892,7 @@ def update_project(
     ).with_for_update().populate_existing().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     # Enforce optimistic locking / row_version validation
     if project.row_version != payload.row_version:
@@ -949,6 +954,7 @@ def archive_project(
     ).with_for_update().populate_existing().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     project.status = ProjectWorkflowStatus.ARCHIVED
     db.flush()
@@ -981,6 +987,7 @@ def cancel_project(
     ).with_for_update().populate_existing().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     project.status = ProjectWorkflowStatus.CANCELLED
     db.flush()
@@ -1018,6 +1025,7 @@ def create_project_asset_line(
     ).with_for_update().populate_existing().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     if db.query(ProjectOfficialIntakeCommit.id).filter(
         ProjectOfficialIntakeCommit.organization_id == org_id,
@@ -1778,17 +1786,15 @@ def save_asset_line_draft(
     current_user: User = Depends(require_permission("workbench:edit"))
 ):
     org_id = current_user.organization_id
-    project = db.query(Project).filter(
-        Project.organization_id == org_id,
-        Project.id == project_id
-    ).first()
+    project = lock_case_project(db, organization_id=org_id, project_id=project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     line = db.query(ProjectAssetLine).filter(
         ProjectAssetLine.project_id == project_id,
         ProjectAssetLine.id == line_id
-    ).first()
+    ).populate_existing().first()
     if not line:
         raise HTTPException(status_code=404, detail="Asset line not found")
 
@@ -1805,11 +1811,12 @@ def save_asset_line_draft(
     if base_version < (line.row_version or 1):
         raise HTTPException(status_code=409, detail="Stale row version: Conflict detected")
 
-    session = db.query(WorkbenchSession).filter(
+    active_session = db.query(WorkbenchSession).filter(
         WorkbenchSession.project_id == project_id,
         WorkbenchSession.user_id == current_user.id,
-        WorkbenchSession.status == WorkbenchSessionStatus.ACTIVE
-    ).first()
+        WorkbenchSession.status == WorkbenchSessionStatus.ACTIVE,
+    ).populate_existing().with_for_update(of=WorkbenchSession)
+    session = active_session.first()
 
     if not session:
         session = WorkbenchSession(
@@ -1818,8 +1825,26 @@ def save_asset_line_draft(
             status=WorkbenchSessionStatus.ACTIVE
         )
         db.add(session)
+        db.flush()
+        session_id = session.id
         db.commit()
-        db.refresh(session)
+
+        # The original session-creation commit releases the Project fence.
+        project = lock_case_project(db, organization_id=org_id, project_id=project_id)
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        require_v1_case_mutation(db, project)
+        session = active_session.filter(WorkbenchSession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=409, detail="Workbench session is no longer active")
+        line = db.query(ProjectAssetLine).filter(
+            ProjectAssetLine.project_id == project_id,
+            ProjectAssetLine.id == line_id,
+        ).populate_existing().first()
+        if not line:
+            raise HTTPException(status_code=404, detail="Asset line not found")
+        if base_version < (line.row_version or 1):
+            raise HTTPException(status_code=409, detail="Stale row version: Conflict detected")
 
     draft = db.query(InlineEditDraft).filter(
         InlineEditDraft.session_id == session.id,
@@ -1928,6 +1953,7 @@ def update_project_asset_line(
     ).with_for_update().populate_existing().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    require_v1_case_mutation(db, project)
 
     line = db.query(ProjectAssetLine).filter(
         ProjectAssetLine.project_id == project_id,
