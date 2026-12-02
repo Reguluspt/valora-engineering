@@ -9,6 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from app.db import get_db
 from app.core.rbac import require_permission
 from app.core.audit import log_audit_event
+from app.modules.project_master_data.application.case_policy import (
+    lock_case_project,
+    require_v1_case_mutation,
+)
 from app.modules.project_master_data.models import (
     User, WorkbenchSession, WorkbenchSessionStatus, WorkbenchLayout,
     AssetGridView, WorkbenchSelection, InlineEditDraft, InlineEditDraftStatus,
@@ -50,6 +54,34 @@ def log_action(db: Session, user_id: uuid.UUID, action_type: str, target_type: s
     db.add(log)
 
 
+def _lock_owned_session_for_v1_mutation(
+    db: Session, *, session_id: uuid.UUID, current_user: User,
+) -> WorkbenchSession:
+    project_id = db.query(WorkbenchSession.project_id).join(
+        Project, Project.id == WorkbenchSession.project_id,
+    ).filter(
+        WorkbenchSession.id == session_id,
+        WorkbenchSession.user_id == current_user.id,
+        Project.organization_id == current_user.organization_id,
+    ).scalar()
+    if project_id is None:
+        raise_safe_404()
+
+    project = lock_case_project(db, organization_id=current_user.organization_id, project_id=project_id)
+    if project is None:
+        raise_safe_404()
+    session = db.query(WorkbenchSession).filter(
+        WorkbenchSession.id == session_id,
+        WorkbenchSession.project_id == project.id,
+        WorkbenchSession.user_id == current_user.id,
+        WorkbenchSession.status == WorkbenchSessionStatus.ACTIVE,
+    ).populate_existing().with_for_update(of=WorkbenchSession).first()
+    if session is None:
+        raise_safe_404()
+    require_v1_case_mutation(db, project)
+    return session
+
+
 @router.post("/sessions", response_model=WorkbenchSessionSchema, status_code=201)
 def create_session(
     data: WorkbenchSessionCreate,
@@ -57,10 +89,9 @@ def create_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("workbench:open"))
 ):
-    proj = db.query(Project).filter(
-        Project.id == data.project_id,
-        Project.organization_id == current_user.organization_id
-    ).first()
+    proj = lock_case_project(
+        db, organization_id=current_user.organization_id, project_id=data.project_id,
+    )
     if not proj:
         raise_safe_404()
 
@@ -74,6 +105,7 @@ def create_session(
         response.status_code = 200
         return existing
 
+    require_v1_case_mutation(db, proj)
     session = None
     try:
         with db.begin_nested():
@@ -362,11 +394,8 @@ def save_selection(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("workbench:edit"))
 ):
-    session = require_owned_workbench_session(
-        session_id=session_id,
-        db=db,
-        current_user=current_user,
-        require_active=True
+    session = _lock_owned_session_for_v1_mutation(
+        db, session_id=session_id, current_user=current_user,
     )
 
     # Validate target type
@@ -454,11 +483,8 @@ def save_inline_edit(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("workbench:edit"))
 ):
-    session = require_owned_workbench_session(
-        session_id=session_id,
-        db=db,
-        current_user=current_user,
-        require_active=True
+    session = _lock_owned_session_for_v1_mutation(
+        db, session_id=session_id, current_user=current_user,
     )
 
     resolve_workbench_target(data.target_type, data.target_id, session.project_id, db)
@@ -554,11 +580,8 @@ def execute_undo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("workbench:undo_redo"))
 ):
-    require_owned_workbench_session(
-        session_id=session_id,
-        db=db,
-        current_user=current_user,
-        require_active=True
+    _lock_owned_session_for_v1_mutation(
+        db, session_id=session_id, current_user=current_user,
     )
 
     entry = db.query(UndoRedoStackEntry).filter(
@@ -588,11 +611,8 @@ def execute_redo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("workbench:undo_redo"))
 ):
-    require_owned_workbench_session(
-        session_id=session_id,
-        db=db,
-        current_user=current_user,
-        require_active=True
+    _lock_owned_session_for_v1_mutation(
+        db, session_id=session_id, current_user=current_user,
     )
 
     entry = db.query(UndoRedoStackEntry).filter(

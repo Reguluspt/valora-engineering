@@ -61,10 +61,10 @@ def migrated_schema():
     assert os.environ.get("GITHUB_ACTIONS") == "true" or (
         url.host == "127.0.0.1"
         and url.port == 55417
-        and url.database.startswith("valora_issue217_disposable_rt_a1_")
+        and url.database == "valora_issue217_disposable_rt_a2_candidate"
     )
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "a1252d0f0001"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "a2252c0f0001"
 
 
 @pytest.fixture
@@ -143,8 +143,14 @@ def test_dormant_catalog_and_project_cascade(owned_lines):
         pk = schema.get_pk_constraint("project_case_policy")
         assert pk["name"] == "pk_rt_case_policy"
         assert pk["constrained_columns"] == ["organization_id", "project_id"]
-        (fk,) = schema.get_foreign_keys("project_case_policy")
-        assert fk["name"] == "fk_rt_case_policy_project"
+        fks = {item["name"]: item for item in schema.get_foreign_keys("project_case_policy")}
+        assert set(fks) == {"fk_rt_case_policy_project", "fk_rt_policy_current_journal"}
+        fk = fks["fk_rt_case_policy_project"]
+        journal_link = fks["fk_rt_policy_current_journal"]
+        assert journal_link["constrained_columns"] == ["organization_id", "project_id", "current_journal_epoch"]
+        assert journal_link["referred_table"] == "project_case_policy_journal"
+        assert journal_link["referred_columns"] == ["organization_id", "project_id", "epoch"]
+        assert journal_link["options"] == {"deferrable": True, "initially": "DEFERRED"}
         assert fk["constrained_columns"] == ["organization_id", "project_id"]
         assert fk["referred_table"] == "projects" and fk["referred_columns"] == [
             "organization_id",
@@ -152,11 +158,11 @@ def test_dormant_catalog_and_project_cascade(owned_lines):
         ]
         assert fk["options"] == {"ondelete": "CASCADE"}
         (check,) = schema.get_check_constraints("project_case_policy")
-        assert check["name"] == "ck_rt_case_policy_dormant"
+        assert check["name"] == "ck_rt_case_policy_initial_transition"
         assert set(ProjectCasePolicy.__table__.columns.keys()) == {col[0] for col in actual}
-        assert not {"project_policy_journal", "price_work_command_receipts"}.intersection(
-            schema.get_table_names()
-        )
+        assert {
+            "project_case_cutover_admissions", "project_case_policy_journal", "price_work_command_receipts",
+        } <= set(schema.get_table_names())
 
     with SessionLocal.begin() as db:
         db.execute(delete(Project).where(Project.id == primary.project_id))
@@ -503,7 +509,7 @@ def _seed_golden_workbench(db, size):
 def test_v1_golden_on_migrated_catalog(size):
     with Session(engine, expire_on_commit=False) as db, pytest.MonkeyPatch.context() as monkeypatch:
         head = db.scalar(text("SELECT version_num FROM alembic_version"))
-        assert head in {"d08a254f001a", "a1252d0f0001"}
+        assert head == "a2252c0f0001"
         assert get_settings().valora_env == "test"
         entry = _seed_golden_workbench(db, size)
 

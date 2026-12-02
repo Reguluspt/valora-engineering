@@ -19,6 +19,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.audit import log_audit_event
 from app.core.rbac import derive_effective_permissions
+from app.modules.project_master_data.application.case_policy import (
+    V1_MUTATION_BLOCKED,
+    allows_v1_case_mutation,
+)
 from app.modules.project_master_data.models import (
     EvidenceFile,
     EvidenceFileStatus,
@@ -516,6 +520,9 @@ def confirm_ncc_selection(
             "idempotency_key_reused",
             "Mã lệnh đã được dùng cho dữ liệu khác.",
         )
+
+    if not allows_v1_case_mutation(db, project):
+        _abort(db, 409, V1_MUTATION_BLOCKED, "Hồ sơ không cho phép thao tác theo chính sách V1.")
 
     if current_selection_revision != expected_selection_revision:
         _abort(

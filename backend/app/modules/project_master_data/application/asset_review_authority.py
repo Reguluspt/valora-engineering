@@ -8,15 +8,24 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, select
 from sqlalchemy.orm import Session
 
 from app.modules.excel_import.application.mapping_authority import authority_slot
-from app.modules.excel_import.models import ColumnMappingProfileUsage, ColumnMappingDecision, WorkbookStructureSnapshot
+from app.modules.excel_import.models import (
+    ColumnMappingProfileUsage, ColumnMappingDecision, WorkbookStructureSnapshot,
+    ImportSourceArtifact, ProjectColumnMappingAuthority,
+)
+from app.modules.project_master_data.application.case_policy import _HeldCaseProject
 from app.modules.project_master_data.models import (
     AuditEvent, Project, ProjectAssetImportStagingRow, ProjectAssetLine,
     ProjectAssetReviewSeal, ValidationIssue,
-    PreliminaryResultArtifact,
+    PreliminaryResultArtifact, PreliminaryAnalysisSnapshot, ProjectOfficialIntakeCommit,
+    ProjectAssetImportBatch, WorkbenchSession, WorkbenchSelection, InlineEditDraft,
+    UndoRedoStackEntry, AssetReviewCommandReceipt, AssetLineValidationGeneration,
+    AssetLineHumanDecision, AssetLineDecisionReversal, AssetWorkbenchCommandReceipt,
+    ProjectAssetWorkbenchConfirmation, ProjectAssetWorkbenchWithdrawal,
+    NccSelectionRevision, NccSelectionCurrentHead,
 )
 
 CONTRACT_VERSION = "s12-post-intake-guarded-apply-v2"
@@ -106,15 +115,21 @@ def require_mutation_actor(db, *, actor, org_id, permission="workbench:edit"):
 
 def resolve_authority(db: Session, *, org_id: uuid.UUID, project_id: uuid.UUID,
                       locked: bool = False) -> AuthoritySnapshot:
-    # Imports are local so prefix providers can consume this same resolver.
+    from app.modules.project_master_data.application.case_state_projection import ProjectionIntegrityError
+
+    if not locked and db.get_bind().dialect.name == "postgresql":
+        if db.connection().get_isolation_level() not in ("REPEATABLE READ", "SERIALIZABLE"):
+            raise ProjectionIntegrityError("Case State requires a caller-owned consistent snapshot")
+    return _resolve_case_facts(db, org_id=org_id, project_id=project_id, locked=locked)
+
+
+def _resolve_case_facts(db: Session, *, org_id: uuid.UUID, project_id: uuid.UUID,
+                        locked: bool, pre_cutover_project_version: int | None = None) -> AuthoritySnapshot:
     from app.modules.project_master_data.application.case_state_projection import (
         ProjectionIntegrityError, evaluate_preliminary_request_provider,
         evaluate_preliminary_analysis_provider, evaluate_preliminary_ready_provider,
         evaluate_official_intake_provider,
     )
-    if not locked and db.get_bind().dialect.name == "postgresql":
-        if db.connection().get_isolation_level() not in ("REPEATABLE READ", "SERIALIZABLE"):
-            raise ProjectionIntegrityError("Case State requires a caller-owned consistent snapshot")
     with db.no_autoflush:
         project = (db.query(Project).filter(Project.id == project_id,
                    Project.organization_id == org_id).populate_existing().first())
@@ -271,7 +286,8 @@ def resolve_authority(db: Session, *, org_id: uuid.UUID, project_id: uuid.UUID,
                                           "ProjectAssetImportBatchApplied")))
                 .order_by(AuditEvent.id).all()]
         added = {
-            "project": {"row_version": project.row_version, "status": str(getattr(project.status, "value", project.status)),
+            "project": {"row_version": (project.row_version if pre_cutover_project_version is None
+                                                 else pre_cutover_project_version), "status": str(getattr(project.status, "value", project.status)),
                         "current_batch": str(project.current_preliminary_import_batch_id) if project.current_preliminary_import_batch_id else None},
             "entry": manifest,
             "current_selection": {"revision": slot.selection_revision,
@@ -324,3 +340,197 @@ def resolve_authority(db: Session, *, org_id: uuid.UUID, project_id: uuid.UUID,
         facts.append("supplier_quotes_v1:" + canonical_digest(snapshot.supplier_quotes.facts))
         snapshot.case_version, snapshot.facts = compute_case_version(org_id=org_id, project_id=project_id, facts=facts)
         return snapshot
+
+
+@dataclass(frozen=True)
+class _CaseDependencyKeys:
+    batch_id: uuid.UUID
+    source_ids: tuple[uuid.UUID, ...]
+    staging_ids: tuple[uuid.UUID, ...]
+    line_ids: tuple[uuid.UUID, ...]
+    reference_ids: tuple[tuple[str, tuple[uuid.UUID, ...]], ...]
+    mapping_ids: tuple[uuid.UUID, ...]
+    issue_ids: tuple[uuid.UUID, ...]
+    session_ids: tuple[uuid.UUID, ...]
+    history_ids: tuple[tuple[uuid.UUID, ...], ...]
+    audit_ids: tuple[uuid.UUID, ...]
+
+
+@dataclass(frozen=True)
+class _HeldCaseDependencies:
+    project_fence: _HeldCaseProject
+    keys: _CaseDependencyKeys
+
+
+def _case_issue_scope(project_id, line_ids):
+    return or_(
+        and_(ValidationIssue.target_type.in_(("project", "Project")),
+             ValidationIssue.target_id == project_id),
+        and_(ValidationIssue.target_type.in_(("project_asset_line", "ProjectAssetLine")),
+             ValidationIssue.target_id.in_(line_ids)),
+    )
+
+
+def _declare_case_dependencies(db: Session, *, org_id: uuid.UUID,
+                               project_id: uuid.UUID) -> _CaseDependencyKeys:
+    """Declare the read set for the initial isolated, no-quote cutover cohort."""
+    from app.modules.document_workspace.models import DocumentRecord, QuotationDocumentImportRequest
+    from app.modules.project_master_data.application.asset_line_validation_rules import REFERENCE_FIELDS
+    from app.modules.project_master_data.application.preliminary_analysis_currentness import current_batch
+    from app.modules.project_master_data.price_evidence_models import (
+        PriceEvidenceReceipt, ProjectPriceEvidenceConfirmation, ProjectPriceEvidenceDecision,
+        ProjectPriceEvidenceSource, ProjectPriceEvidenceWithdrawal,
+    )
+    from app.modules.project_master_data.supplier_quote_models import (
+        SupplierQuoteFact, SupplierQuoteItem, SupplierQuoteReceipt,
+    )
+
+    def scoped(model, key=None):
+        if key is None:
+            key = model.id
+        return select(key).where(model.organization_id == org_id, model.project_id == project_id)
+
+    def keys(statement):
+        return tuple(sorted(db.scalars(statement)))
+
+    with db.no_autoflush:
+        batch = current_batch(db, org_id=org_id, project_id=project_id)
+        if batch is None or batch.current_source_artifact_id is None:
+            raise HTTPException(409, detail="Case import lineage is incomplete")
+        lines = db.scalars(
+            select(ProjectAssetLine).where(ProjectAssetLine.project_id == project_id)
+            .order_by(ProjectAssetLine.id).execution_options(populate_existing=True)
+        ).all()
+        line_ids = tuple(line.id for line in lines)
+        sessions = db.execute(
+            select(WorkbenchSession.id, WorkbenchSession.current_selection)
+            .where(WorkbenchSession.project_id == project_id).order_by(WorkbenchSession.id)
+        ).all()
+        if any(selection for _, selection in sessions):
+            raise HTTPException(409, detail="Case has a retained Workbench selection")
+        session_ids = tuple(session_id for session_id, _ in sessions)
+        if any(line.approved_asset_variant_id or line.approved_canonical_asset_id for line in lines):
+            raise HTTPException(409, detail="Case has a legacy quotation dependency")
+        absent = (
+            scoped(SupplierQuoteFact), scoped(SupplierQuoteReceipt), scoped(SupplierQuoteItem),
+            scoped(PriceEvidenceReceipt), scoped(ProjectPriceEvidenceSource),
+            scoped(ProjectPriceEvidenceDecision), scoped(ProjectPriceEvidenceConfirmation),
+            scoped(ProjectPriceEvidenceWithdrawal), scoped(NccSelectionRevision),
+            scoped(NccSelectionCurrentHead, NccSelectionCurrentHead.project_asset_line_id),
+            scoped(DocumentRecord), scoped(QuotationDocumentImportRequest),
+            select(InlineEditDraft.id).where(InlineEditDraft.session_id.in_(session_ids)),
+            select(UndoRedoStackEntry.id).where(UndoRedoStackEntry.session_id.in_(session_ids)),
+            select(WorkbenchSelection.id).where(WorkbenchSelection.session_id.in_(session_ids)),
+        )
+        if any(db.scalar(statement.limit(1)) is not None for statement in absent):
+            raise HTTPException(409, detail="Case has an unsupported quote, document or draft dependency")
+        history = (
+            ProjectOfficialIntakeCommit, PreliminaryAnalysisSnapshot, PreliminaryResultArtifact,
+            ColumnMappingProfileUsage, ColumnMappingDecision, WorkbookStructureSnapshot,
+            ProjectAssetReviewSeal, AssetReviewCommandReceipt, AssetLineValidationGeneration,
+            AssetLineHumanDecision, AssetLineDecisionReversal, AssetWorkbenchCommandReceipt,
+            ProjectAssetWorkbenchConfirmation, ProjectAssetWorkbenchWithdrawal,
+        )
+        audit_scope = or_(
+            and_(AuditEvent.entity_id == batch.id,
+                 AuditEvent.event_name.in_(("ProjectAssetImportBatchValidationSucceeded",
+                                            "ProjectAssetImportBatchApplied"))),
+            and_(AuditEvent.entity_id.in_(line_ids),
+                 AuditEvent.event_name.in_(("ProjectAssetLineValidated", "ProjectAssetLineReviewDecided"))),
+            and_(AuditEvent.entity_id == project_id,
+                 AuditEvent.event_name.in_(("ProjectAssetWorkbenchConfirmed",
+                                            "ProjectAssetWorkbenchConfirmationWithdrawn"))),
+        )
+        references = tuple((kind, tuple(sorted({value for line in lines for field in fields
+                                                if (value := getattr(line, field)) is not None})))
+                           for kind, fields in REFERENCE_FIELDS.items())
+        return _CaseDependencyKeys(
+            batch.id,
+            keys(scoped(ImportSourceArtifact).where(ImportSourceArtifact.import_batch_id == batch.id)),
+            keys(scoped(ProjectAssetImportStagingRow).where(ProjectAssetImportStagingRow.import_batch_id == batch.id)),
+            line_ids,
+            references,
+            keys(scoped(ProjectColumnMappingAuthority)),
+            keys(select(ValidationIssue.id).where(_case_issue_scope(project_id, line_ids))),
+            session_ids,
+            tuple(keys(scoped(model)) for model in history),
+            keys(select(AuditEvent.id).where(AuditEvent.organization_id == org_id, audit_scope)),
+        )
+
+
+def _hold_case_dependencies(db: Session, *, project_fence: _HeldCaseProject,
+                            declared: _CaseDependencyKeys) -> _HeldCaseDependencies:
+    """Acquire only declared mutable case inputs after the caller's Project and identity locks."""
+    from app.modules.project_master_data.application.asset_line_proofs import REFERENCE_MODELS
+
+    project_fence.check(db)
+    project = project_fence.project
+    scope = {"org_id": project_fence.organization_id, "project_id": project_fence.project_id}
+    if _declare_case_dependencies(db, **scope) != declared:
+        raise HTTPException(409, detail="Case dependency membership changed")
+
+    def lock(model, ids, predicate, *, shared=False):
+        if ids and tuple(db.scalars(
+            select(model.id).where(model.id.in_(ids), predicate)
+            .order_by(model.id).with_for_update(of=model, read=shared, nowait=True)
+        )) != ids:
+            raise HTTPException(409, detail="Declared case dependency is missing")
+
+    # Keep the existing batch, staging, official line and reference ordering.
+    with db.no_autoflush:
+        lock(ProjectAssetImportBatch, (declared.batch_id,), and_(
+            ProjectAssetImportBatch.organization_id == project.organization_id,
+            ProjectAssetImportBatch.project_id == project.id,
+        ))
+        lock(ImportSourceArtifact, declared.source_ids, and_(
+            ImportSourceArtifact.organization_id == project.organization_id,
+            ImportSourceArtifact.project_id == project.id,
+            ImportSourceArtifact.import_batch_id == declared.batch_id,
+        ), shared=True)
+        lock(ProjectColumnMappingAuthority, declared.mapping_ids, and_(
+            ProjectColumnMappingAuthority.organization_id == project.organization_id,
+            ProjectColumnMappingAuthority.project_id == project.id,
+        ), shared=True)
+        lock(ProjectAssetImportStagingRow, declared.staging_ids, and_(
+            ProjectAssetImportStagingRow.organization_id == project.organization_id,
+            ProjectAssetImportStagingRow.project_id == project.id,
+            ProjectAssetImportStagingRow.import_batch_id == declared.batch_id,
+        ))
+        lock(ProjectAssetLine, declared.line_ids, ProjectAssetLine.project_id == project.id)
+        for kind, ids in declared.reference_ids:
+            model = REFERENCE_MODELS[kind]
+            lock(model, ids, model.id.is_not(None), shared=True)
+        lock(ValidationIssue, declared.issue_ids, _case_issue_scope(project.id, declared.line_ids), shared=True)
+    if _declare_case_dependencies(db, **scope) != declared:
+        raise HTTPException(409, detail="Case dependency membership changed")
+    held = _HeldCaseDependencies(project_fence, declared)
+    db.info[_HeldCaseDependencies] = held
+    return held
+
+
+def _resolve_held_case_authority(db: Session, *, held: _HeldCaseDependencies,
+                                 pre_cutover_project_version: int | None = None) -> AuthoritySnapshot:
+    """Use canonical facts under the owning transaction's already-held dependencies."""
+    held.project_fence.check(db)
+    if db.info.get(_HeldCaseDependencies) is not held or db.new or db.dirty or db.deleted:
+        raise HTTPException(409, detail="Case dependency fence is unavailable")
+    scope = {"org_id": held.project_fence.organization_id, "project_id": held.project_fence.project_id}
+    db.expire_all()
+    if _declare_case_dependencies(db, **scope) != held.keys:
+        raise HTTPException(409, detail="Case dependency membership changed")
+    if pre_cutover_project_version is not None and (
+        held.project_fence.project.row_version != pre_cutover_project_version + 1
+    ):
+        raise HTTPException(409, detail="Unexpected cutover Project row version")
+    snapshot = _resolve_case_facts(db, **scope, locked=False,
+                                   pre_cutover_project_version=pre_cutover_project_version)
+    if (
+        not snapshot.lineage_current
+        or not snapshot.seal_current
+        or set(snapshot.references) != {(kind, key) for kind, ids in held.keys.reference_ids for key in ids}
+        or not snapshot.price_evidence.intact
+        or not snapshot.supplier_quotes.intact
+        or _declare_case_dependencies(db, **scope) != held.keys
+    ):
+        raise HTTPException(409, detail="Case authority exceeds the held dependencies")
+    return snapshot
