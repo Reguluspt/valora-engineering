@@ -430,9 +430,9 @@ audit, idempotency, human-approval or exact-SHA requirements.
   delegated to Gemini or other models.
 - Reviewer A — `opencode-go/deepseek-v4.1-flash` via OpenCode (`opencode`), independent, with
   read-only responsibility for the official candidate.
-- Reviewer B — `gemini-3.8-flash-high` via AGY (`agy`), independent, with the same review-tool
-  authority as Reviewer A. Gemini 3.8 is Reviewer B only and must never receive delegated
-  implementation work.
+- Reviewer B — default `gemini-4-hydrogen-high` via AGY (`agy`), effective HIGH,
+  independent, with the same review-tool authority as Reviewer A. This route is
+  Reviewer B only; never delegate implementation work to it.
 - Both reviewers inspect the same frozen HEAD and equivalent unchanged source evidence independently.
   Reviewers must not change official source, protected worktrees, Git refs, PR state, credentials,
   production data, infrastructure or external resources. Disposable analysis artifacts and synthetic
