@@ -73,6 +73,9 @@ _A2_REVISION = "a2252c0f0001"
 _A3_REVISION = "a3252c0f0001"
 _A2_ENDPOINT = ("127.0.0.1", 55417, "valora_issue217_disposable_rt_a2_candidate", "rt_a2_migrator")
 _A3_ENDPOINT = ("127.0.0.1", 55418, "valora_issue217_disposable_rt_a3_candidate", "rt_a3_migrator")
+_A3_ROUNDTRIP_ENDPOINT = (
+    "127.0.0.1", 55418, "valora_issue217_disposable_rt_a3_roundtrip", "rt_a3_migrator",
+)
 
 
 def _rt_a_database_lane(test_engine):
@@ -92,7 +95,7 @@ def _rt_a_database_lane(test_engine):
         }
         return "ci", _A3_REVISION
     assert os.environ.get("VALORA_EXPECTED_SOURCE_SHA") is None
-    if endpoint == _A3_ENDPOINT:
+    if endpoint in {_A3_ENDPOINT, _A3_ROUNDTRIP_ENDPOINT}:
         assert a3 == "yes" and a2 is None
         return "a3", _A3_REVISION
     assert endpoint == _A2_ENDPOINT and a2 == "yes" and a3 is None

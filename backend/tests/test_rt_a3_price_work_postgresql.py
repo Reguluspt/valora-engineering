@@ -12,6 +12,7 @@ from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import event, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,8 +25,8 @@ from app.modules.project_master_data.application import price_work_history as hi
 from app.modules.project_master_data.application import price_work_recovery as recovery
 from app.modules.project_master_data.application import price_work_transactions as transactions
 from app.modules.project_master_data.models import (
-    AuditEvent, Currency, InlineEditDraft, OrganizationProfile, Project, ProjectAssetLine, Role, Unit, User, UserRole,
-    UserSession, WorkbenchSession,
+    AuditEvent, Currency, InlineEditDraft, OrganizationProfile, Project, ProjectAssetLine, ReferenceStatus, Role,
+    Unit, User, UserRole, UserSession, WorkbenchSession,
 )
 from app.modules.project_master_data.asset_review_line_schemas import DecideAssetLineReviewV2, ValidateAssetLineV2
 from app.modules.project_master_data.asset_workbench_schemas import ConfirmAssetWorkbenchV2
@@ -42,10 +43,27 @@ from tests.test_rt_a2_cutover_postgresql import roles as _roles
 roles = _roles
 
 
+def _vnd_currency_id(db):
+    lookup = select(Currency).where(Currency.code == "VND")
+    currency = db.scalar(lookup)
+    if currency is None:
+        db.execute(
+            insert(Currency).values(
+                code="VND", display_name="Vietnamese dong", decimal_places=0, status=ReferenceStatus.ACTIVE,
+            ).on_conflict_do_nothing(index_elements=[Currency.code])
+        )
+        currency = db.scalars(lookup).one()
+    assert currency.status == ReferenceStatus.ACTIVE and currency.decimal_places == 0 and currency.display_name.strip(), (
+        "Existing VND must be active with a display name and zero decimal places"
+    )
+    return currency.id
+
+
 def _seed_prices(case):
     with Session(case["migrator"], expire_on_commit=False) as db:
+        currency_id = _vnd_currency_id(db)
+        db.commit()  # The V1 API uses a separate owner connection.
         project = db.get(Project, case["project_id"])
-        currency = db.scalar(select(Currency).where(Currency.code == "VND", Currency.status == "active"))
         lines = db.scalars(select(ProjectAssetLine).where(ProjectAssetLine.project_id == project.id)
                            .order_by(ProjectAssetLine.id)).all()
         with TestClient(app) as client:
@@ -53,8 +71,9 @@ def _seed_prices(case):
             for line in lines:
                 response = client.patch(f"/api/v1/projects/{project.id}/asset-lines/{line.id}",
                     headers={"Origin": "http://localhost:5173", "X-CSRF-Token": case["csrf"]},
-                    json={"row_version": line.row_version, "appraised_currency_id": str(currency.id)})
+                    json={"row_version": line.row_version, "appraised_currency_id": str(currency_id)})
                 assert response.status_code == 200
+                assert response.json()["appraised_currency_id"] == str(currency_id)
         db.expire_all()
         entry = {"org": db.get(OrganizationProfile, case["organization_id"]), "project": project,
                  "user": db.get(User, case["actor_id"]), "session": db.get(WorkbenchSession, case["workbench_id"])}
@@ -70,6 +89,7 @@ def _seed_prices(case):
         unit = db.get(Unit, lines[0].unit_id)
         assert all(line.unit_id == unit.id for line in lines)
         details = {line.id: line.appraised_currency_id for line in lines}
+        assert set(details.values()) == {currency_id}
 
     with Session(case["app"], expire_on_commit=False) as db:
         entry = {"org": db.get(OrganizationProfile, case["organization_id"]),
