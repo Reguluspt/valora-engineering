@@ -1,5 +1,8 @@
 """Add the RT-A.3 Price Work facts and version-discriminated A7/A8 receipts."""
 
+from hashlib import sha256
+import json
+
 from alembic import context, op
 import sqlalchemy as sa
 
@@ -40,161 +43,6 @@ _NEW_TABLES = (
     "project_price_work_confirmation_pairs",
     "project_price_work_confirmation_withdrawals",
 )
-
-_TABLE_CONSTRAINTS = {
-    "price_work_business_command_receipts": {
-        "rt_a3_pk_receipt",
-        "rt_a3_fk_receipt_project",
-        "rt_a3_fk_receipt_actor",
-        "rt_a3_fk_receipt_session",
-        "rt_a3_fk_receipt_epoch",
-        "rt_a3_ck_receipt_epoch",
-        "rt_a3_uq_receipt_namespace_command",
-        "rt_a3_uq_receipt_scope",
-        "rt_a3_uq_receipt_actor_session",
-        "rt_a3_uq_receipt_audit",
-        "rt_a3_fk_receipt_audit",
-        "rt_a3_fk_receipt_apply_line",
-        "rt_a3_ck_receipt_row_versions",
-        "rt_a3_ck_receipt_operation_result",
-        "rt_a3_ck_receipt_auth_incarnation_sha256",
-        "rt_a3_ck_receipt_request_sha256",
-        "rt_a3_ck_receipt_invocation_binding",
-        "rt_a3_ck_receipt_outcome_binding",
-        "rt_a3_fk_receipt_source_revision",
-        "rt_a3_fk_receipt_selection",
-        "rt_a3_fk_receipt_retired_source_revision",
-        "rt_a3_fk_receipt_confirmation",
-        "rt_a3_fk_receipt_withdrawn_confirmation",
-    },
-    "project_price_work_source_revisions": {
-        "rt_a3_pk_src",
-        "rt_a3_fk_src_project",
-        "rt_a3_fk_src_actor",
-        "rt_a3_fk_src_session",
-        "rt_a3_fk_src_epoch",
-        "rt_a3_ck_src_epoch",
-        "rt_a3_uq_src_receipt",
-        "rt_a3_fk_src_receipt",
-        "rt_a3_uq_src_result_reciprocal",
-        "rt_a3_uq_src_version",
-        "rt_a3_uq_src_stream",
-        "rt_a3_uq_src_predecessor",
-        "rt_a3_fk_src_predecessor",
-        "rt_a3_fk_src_related",
-        "rt_a3_fk_src_origin",
-        "rt_a3_ck_src_lineage",
-        "rt_a3_ck_src_category",
-        "rt_a3_ck_src_dates",
-        "rt_a3_ck_src_origin",
-        "rt_a3_ck_src_material_binding",
-        "rt_a3_ck_src_material_sha256",
-        "rt_a3_ck_src_origin_material_sha256",
-    },
-    "project_price_work_source_inputs": {
-        "rt_a3_pk_inp",
-        "rt_a3_fk_inp_project",
-        "rt_a3_fk_inp_parent",
-        "rt_a3_fk_inp_input",
-        "rt_a3_ck_inp_coefficient",
-    },
-    "project_price_work_selections": {
-        "rt_a3_pk_sel",
-        "rt_a3_fk_sel_project",
-        "rt_a3_fk_sel_actor",
-        "rt_a3_fk_sel_session",
-        "rt_a3_fk_sel_epoch",
-        "rt_a3_ck_sel_epoch",
-        "rt_a3_uq_sel_receipt",
-        "rt_a3_fk_sel_receipt",
-        "rt_a3_uq_sel_result_reciprocal",
-        "rt_a3_uq_sel_version",
-        "rt_a3_uq_sel_stream",
-        "rt_a3_uq_sel_pair",
-        "rt_a3_uq_sel_predecessor",
-        "rt_a3_uq_sel_resolution",
-        "rt_a3_fk_sel_seal",
-        "rt_a3_fk_sel_line",
-        "rt_a3_fk_sel_source",
-        "rt_a3_fk_sel_predecessor",
-        "rt_a3_fk_sel_concern",
-        "rt_a3_ck_sel_structure",
-        "rt_a3_ck_sel_type",
-        "rt_a3_ck_sel_portion_binding",
-        "rt_a3_ck_sel_portion_sha256",
-        "rt_a3_ck_sel_line_semantic_sha256",
-        "rt_a3_ck_sel_selection_sha256",
-    },
-    "project_price_work_source_retirements": {
-        "rt_a3_pk_ret",
-        "rt_a3_fk_ret_project",
-        "rt_a3_fk_ret_actor",
-        "rt_a3_fk_ret_session",
-        "rt_a3_fk_ret_epoch",
-        "rt_a3_ck_ret_epoch",
-        "rt_a3_uq_ret_receipt",
-        "rt_a3_fk_ret_receipt",
-        "rt_a3_uq_ret_result_reciprocal",
-        "rt_a3_fk_ret_source",
-        "rt_a3_ck_ret_reason",
-    },
-    "project_price_work_confirmations": {
-        "rt_a3_pk_con",
-        "rt_a3_fk_con_project",
-        "rt_a3_fk_con_actor",
-        "rt_a3_fk_con_session",
-        "rt_a3_fk_con_epoch",
-        "rt_a3_ck_con_epoch",
-        "rt_a3_uq_con_receipt",
-        "rt_a3_fk_con_receipt",
-        "rt_a3_uq_con_result_reciprocal",
-        "rt_a3_uq_con_version",
-        "rt_a3_uq_con_predecessor",
-        "rt_a3_ck_con_version",
-        "rt_a3_fk_con_predecessor",
-        "rt_a3_fk_con_seal",
-        "rt_a3_fk_con_a8",
-        "rt_a3_ck_con_set_sha256",
-        "rt_a3_ck_con_semantic_sha256",
-    },
-    "project_price_work_confirmation_lines": {
-        "rt_a3_pk_line",
-        "rt_a3_fk_line_project",
-        "rt_a3_fk_line_confirmation",
-        "rt_a3_fk_line_line",
-        "rt_a3_fk_line_generation",
-        "rt_a3_fk_line_decision",
-        "rt_a3_fk_line_currency",
-        "rt_a3_ck_line_price",
-        "rt_a3_ck_line_official_input_sha256",
-        "rt_a3_ck_line_reference_sha256",
-        "rt_a3_ck_line_rule_sha256",
-        "rt_a3_ck_line_line_semantic_sha256",
-        "rt_a3_ck_line_attestation_binding",
-    },
-    "project_price_work_confirmation_pairs": {
-        "rt_a3_pk_pair",
-        "rt_a3_fk_pair_project",
-        "rt_a3_fk_pair_line",
-        "rt_a3_fk_pair_selection",
-        "rt_a3_fk_pair_source",
-        "rt_a3_ck_pair_selected_material_sha256",
-        "rt_a3_ck_pair_closure_sha256",
-    },
-    "project_price_work_confirmation_withdrawals": {
-        "rt_a3_pk_wd",
-        "rt_a3_fk_wd_project",
-        "rt_a3_fk_wd_actor",
-        "rt_a3_fk_wd_session",
-        "rt_a3_fk_wd_epoch",
-        "rt_a3_ck_wd_epoch",
-        "rt_a3_uq_wd_receipt",
-        "rt_a3_fk_wd_receipt",
-        "rt_a3_uq_wd_result_reciprocal",
-        "rt_a3_fk_wd_confirmation",
-        "rt_a3_ck_wd_reason",
-    },
-}
 
 _EXTENSION_CONSTRAINTS = {
     "asset_review_command_receipts": (
@@ -872,6 +720,164 @@ _EXTEND_OWNERS = (
 )
 
 
+_HISTORY_INDEX = "rt_a3_ix_receipt_history"
+
+# These PostgreSQL 16 fingerprints are from executing the unchanged upgrade DDL
+# against the exact predecessor. They exclude OIDs, generated trigger names and ACLs.
+_CATALOG_FINGERPRINTS = {
+    "asset_review_command_receipts": "9508c745113f4daaaa391725a1035b4b33128d309ecc09f83f84b5117899a8bb",
+    "asset_workbench_command_receipts": "2dd29f9696d14987f282e2f1cc3eadaff50fa0662e793440726446a6d41ab65c",
+    "price_work_business_command_receipts": "fa9bb70b11c7be247da4614ffbe79bee7e6e50c13802637189f67395e52d4615",
+    "project_asset_workbench_confirmations": "02a4bbf1e3ae74626cf1f4e8ef263f87b089ad2616292a8c5a4e8add4786f30f",
+    "project_asset_workbench_withdrawals": "bd77a9ac022811e0a4c09a01d42abc751db131c5aaad4dfe0966359b2eaf8f3d",
+    "project_price_work_confirmation_lines": "1d281b1ddc88e0360adb5b2790440059b626e7dd91ddab50cb342c8dc1ca4311",
+    "project_price_work_confirmation_pairs": "9323f44a5d396f2009839d8f42e77b2692ff9cdeca59a2d1000191555310bace",
+    "project_price_work_confirmation_withdrawals": "d9ac8433b0f059fe14b4a8b8ce637eae2d748dd76c94c678e60f43d29d90dfc0",
+    "project_price_work_confirmations": "00450e54e79784c638b9b875719d897f9184dbb88f92b3015c1e5c3155768763",
+    "project_price_work_selections": "d79ec152c52058d80d0f18cbea6c24c15ff21f73b96ce94d6ed8d7fdd7717316",
+    "project_price_work_source_inputs": "b4280249418cee3b0a466ccc430e051a38e3759262684fbaaafe4731eb1450e1",
+    "project_price_work_source_retirements": "b42f47b3cad6d89994a560559508247e457f72ef783310cd2ab04c5ede4d92fe",
+    "project_price_work_source_revisions": "1c4de2aec3947d6f2d77b127e55218538a9e598f39c8af13b0d32917914090e6",
+}
+
+_CHECKED_OBJECTS = """
+    WITH targets AS (
+        SELECT c.* FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND (c.relname IN :new_tables OR c.relname IN :extension_tables)
+    ), owned_constraints AS (
+        SELECT c.* FROM pg_constraint c JOIN targets t ON t.oid = c.conrelid
+        WHERE t.relname IN :new_tables OR (t.relname, c.conname) IN :extension_constraints
+    ), owned_indexes AS (
+        SELECT i.* FROM pg_index i JOIN targets t ON t.oid = i.indrelid
+        JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE EXISTS (SELECT 1 FROM owned_constraints k WHERE k.conrelid = i.indrelid
+                      AND k.contype IN ('p', 'u', 'x') AND k.conindid = i.indexrelid)
+           OR (t.relname = :history_table AND c.relname = :history_index)
+    ), checked_columns AS (
+        SELECT a.* FROM pg_attribute a JOIN targets t ON t.oid = a.attrelid
+        WHERE a.attnum > 0 AND (t.relname IN :new_tables OR a.attname IN :extension_columns)
+          AND (t.relname IN :new_tables OR t.relname IN :receipt_tables)
+    )
+"""
+
+_CATALOG_DEFINITIONS = _CHECKED_OBJECTS + """
+    SELECT t.relname::text, 'table' AS kind, t.relname::text AS name,
+           jsonb_build_array(t.relkind, t.relpersistence, am.amname, t.relispartition,
+                            t.relrowsecurity, t.relforcerowsecurity, t.relreplident, t.reloptions,
+                            obj_description(t.oid, 'pg_class')) AS definition
+    FROM targets t LEFT JOIN pg_am am ON am.oid = t.relam WHERE t.relname IN :new_tables
+    UNION ALL
+    SELECT t.relname::text, 'column', a.attname::text,
+           jsonb_build_array(CASE WHEN t.relname IN :new_tables THEN a.attnum END,
+                            format_type(a.atttypid, a.atttypmod), a.attnotnull, a.atthasdef,
+                            a.attidentity, a.attgenerated, a.attisdropped, a.attinhcount,
+                            a.attcollation::regcollation::text)
+    FROM checked_columns a JOIN targets t ON t.oid = a.attrelid
+    UNION ALL
+    SELECT t.relname::text, 'constraint', c.conname::text,
+           jsonb_build_array(pg_get_constraintdef(c.oid), c.contype, c.convalidated,
+                            c.condeferrable, c.condeferred, c.conislocal, c.coninhcount, c.connoinherit,
+                            (SELECT jsonb_agg(jsonb_build_array(g.tgrelid::regclass::text,
+                                        g.tgfoid::regproc::text, g.tgtype, g.tgenabled, g.tgisinternal,
+                                        g.tgdeferrable, g.tginitdeferred) ORDER BY g.tgtype, g.tgfoid)
+                             FROM pg_trigger g WHERE g.tgconstraint = c.oid))
+    FROM owned_constraints c JOIN targets t ON t.oid = c.conrelid
+    UNION ALL
+    SELECT t.relname::text, 'index', c.relname::text,
+           jsonb_build_array(pg_get_indexdef(i.indexrelid), c.reloptions, c.reltablespace <> 0,
+                            i.indisunique, i.indisprimary, i.indisexclusion, i.indimmediate,
+                            i.indisvalid, i.indisready, i.indislive, i.indisclustered, i.indisreplident,
+                            i.indnullsnotdistinct,
+                            (SELECT k.conname FROM owned_constraints k
+                             WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')))
+    FROM owned_indexes i JOIN pg_class c ON c.oid = i.indexrelid JOIN targets t ON t.oid = i.indrelid
+"""
+
+_UNEXPECTED_DEPENDENCY = _CHECKED_OBJECTS + """
+    , new_relations AS (
+        SELECT oid, reltype, reltoastrelid FROM targets WHERE relname IN :new_tables
+    ), owned_objects AS (
+        SELECT 'pg_class'::regclass AS classid, oid AS objid, 0 AS objsubid FROM new_relations
+        UNION ALL SELECT 'pg_class'::regclass, attrelid, attnum FROM checked_columns
+        UNION ALL SELECT 'pg_constraint'::regclass, oid, 0 FROM owned_constraints
+        UNION ALL SELECT 'pg_class'::regclass, indexrelid, 0 FROM owned_indexes
+        UNION ALL SELECT 'pg_trigger'::regclass, g.oid, 0
+            FROM pg_trigger g JOIN owned_constraints c ON c.oid = g.tgconstraint WHERE g.tgisinternal
+        -- PostgreSQL implements a plain table with a row type, its array and, where needed, TOAST.
+        UNION ALL SELECT 'pg_type'::regclass, reltype, 0 FROM new_relations
+        UNION ALL SELECT 'pg_type'::regclass, p.typarray, 0 FROM pg_type p JOIN new_relations t ON t.reltype = p.oid
+        UNION ALL SELECT 'pg_class'::regclass, reltoastrelid, 0 FROM new_relations WHERE reltoastrelid <> 0
+        UNION ALL SELECT 'pg_class'::regclass, i.indexrelid, 0
+            FROM pg_index i JOIN new_relations t ON t.reltoastrelid = i.indrelid
+            JOIN pg_class c ON c.oid = i.indexrelid
+            WHERE c.relname = 'pg_toast_' || t.oid::text || '_index' AND i.indisunique
+              AND i.indkey::text = '1 2' AND i.indnkeyatts = 2 AND i.indexprs IS NULL AND i.indpred IS NULL
+    )
+    SELECT pg_describe_object(d.classid, d.objid, d.objsubid)
+    FROM pg_depend d JOIN owned_objects target ON target.classid = d.refclassid AND target.objid = d.refobjid
+        AND (target.objsubid = 0 OR target.objsubid = d.refobjsubid)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM owned_objects o WHERE o.classid = d.classid AND o.objid = d.objid
+            AND (o.objsubid = 0 OR o.objsubid = d.objsubid)
+    )
+    UNION ALL
+    SELECT pg_describe_object(d.refclassid, d.refobjid, d.refobjsubid)
+    FROM pg_depend d JOIN owned_objects member ON member.classid = d.classid AND member.objid = d.objid
+        AND (member.objsubid = 0 OR member.objsubid = d.objsubid)
+    WHERE d.deptype IN ('e', 'x', 'P', 'S') OR (d.deptype = 'i' AND NOT EXISTS (
+        SELECT 1 FROM owned_objects o WHERE o.classid = d.refclassid AND o.objid = d.refobjid
+            AND (o.objsubid = 0 OR o.objsubid = d.refobjsubid)
+    ))
+    UNION ALL
+    -- DROP COLUMN recurses to children even though inheritance is a table-level edge.
+    SELECT pg_describe_object('pg_class'::regclass, i.inhrelid, 0)
+    FROM pg_inherits i JOIN targets t ON t.oid = i.inhparent WHERE t.relname IN :receipt_tables
+    LIMIT 1
+"""
+
+
+def _catalog_query(db, query):
+    groups = {
+        "new_tables": _NEW_TABLES,
+        "extension_tables": tuple(_EXTENSION_CONSTRAINTS),
+        "extension_constraints": tuple((table, name) for table, names in _EXTENSION_CONSTRAINTS.items()
+                                       for name in names),
+        "extension_columns": tuple(_EXTENSION_COLUMNS),
+        "receipt_tables": ("asset_review_command_receipts", "asset_workbench_command_receipts"),
+    }
+    statement = sa.text(query).bindparams(*(sa.bindparam(name, expanding=True) for name in groups))
+    return db.execute(statement, {**groups, "history_table": _NEW_TABLES[0], "history_index": _HISTORY_INDEX})
+
+
+def _catalog_fingerprints(db):
+    definitions = {table: [] for table in (*_NEW_TABLES, *_EXTENSION_CONSTRAINTS)}
+    for table, kind, name, definition in _catalog_query(db, _CATALOG_DEFINITIONS):
+        definitions[table].append((kind, name, definition))
+    return {table: sha256(json.dumps(sorted(rows), separators=(",", ":")).encode()).hexdigest()
+            for table, rows in definitions.items()}
+
+
+def _require_owned_catalog(db):
+    # Deparse with stable qualification regardless of the caller's search_path.
+    search_path, quote_identifiers, isolation = db.execute(sa.text("""
+        SELECT current_setting('search_path'), current_setting('quote_all_identifiers'),
+               current_setting('transaction_isolation')
+    """)).one()
+    if isolation != "read committed":
+        raise RuntimeError("RT-A.3 downgrade requires a fresh read-committed catalog snapshot after locking")
+    db.execute(sa.text("SET LOCAL search_path TO pg_catalog, pg_temp"))
+    db.execute(sa.text("SET LOCAL quote_all_identifiers TO off"))
+    for table, actual in _catalog_fingerprints(db).items():
+        if actual != _CATALOG_FINGERPRINTS[table]:
+            raise RuntimeError(f"Unexpected RT-A.3 catalog definition: {table}")
+    dependency = _catalog_query(db, _UNEXPECTED_DEPENDENCY).scalar()
+    if dependency is not None:
+        raise RuntimeError(f"Unexpected RT-A.3 catalog dependency: {dependency}")
+    db.execute(sa.text("""SELECT set_config('search_path', :search_path, true),
+                                 set_config('quote_all_identifiers', :quote_identifiers, true)"""),
+               {"search_path": search_path, "quote_identifiers": quote_identifiers})
+
+
 def _require_revision(expected):
     if context.is_offline_mode():
         return
@@ -897,43 +903,23 @@ def upgrade():
 def downgrade():
     if context.is_offline_mode():
         raise RuntimeError("RT-A.3 downgrade requires a live pristine-state check")
-    _require_revision(revision)
     db = op.get_bind()
     tables = sorted((*_NEW_TABLES, *_LEGACY_CHECKS))
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("SET LOCAL statement_timeout = '20s'")
-    op.execute("LOCK TABLE " + ", ".join(f"public.{table}" for table in tables) + " IN ACCESS EXCLUSIVE MODE")
-    catalog = sa.inspect(db)
+    op.execute("LOCK TABLE " + ", ".join(f"public.{table}" for table in ("alembic_version", *tables))
+               + " IN ACCESS EXCLUSIVE MODE")
+    _require_revision(revision)
+    _require_owned_catalog(db)
     for table in _NEW_TABLES:
-        if catalog.get_table_comment(table, schema="public")["text"] != _OWNERSHIP:
-            raise RuntimeError(f"Unexpected RT-A.3 table ownership: {table}")
-        constraints = set(db.execute(sa.text("""
-            SELECT conname FROM pg_constraint WHERE conrelid=CAST(:relation AS regclass)
-        """), {"relation": f"public.{table}"}).scalars())
-        if constraints != _TABLE_CONSTRAINTS[table]:
-            raise RuntimeError(f"Unexpected RT-A.3 constraints: {table}")
         if db.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM public.{table})")).scalar_one():
             raise RuntimeError(f"RT-A.3 retains Price Work history: {table}")
-    for table, names in _EXTENSION_CONSTRAINTS.items():
-        actual = set(db.execute(sa.text("""
-            SELECT conname FROM pg_constraint WHERE conrelid=CAST(:relation AS regclass)
-        """), {"relation": f"public.{table}"}).scalars())
-        if not set(names).issubset(actual) or {name for name in actual if name.startswith("rt_a3_")} != (
-            set(names) - {_LEGACY_CHECKS[table][0]}
-        ):
-            raise RuntimeError(f"Unexpected RT-A.3 receipt constraints: {table}")
+    for table in _EXTENSION_CONSTRAINTS:
         if db.execute(sa.text(f"""
             SELECT EXISTS (SELECT 1 FROM public.{table} WHERE contract_version NOT LIKE '%-v1')
         """)).scalar_one():
             raise RuntimeError(f"RT-A.3 retains V2 owner history: {table}")
     for table in ("asset_review_command_receipts", "asset_workbench_command_receipts"):
-        columns = {col["name"]: col for col in catalog.get_columns(table, schema="public")}
-        for column, type_sql in _EXTENSION_COLUMNS.items():
-            actual = columns.get(column)
-            if actual is None or not actual["nullable"] or actual["default"] is not None or (
-                actual["type"].compile(dialect=db.dialect) != type_sql
-            ):
-                raise RuntimeError(f"Unexpected RT-A.3 extension column: {table}.{column}")
         if db.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE "
                               f"num_nonnulls({', '.join(_EXTENSION_COLUMNS)}) <> 0)")).scalar_one():
             raise RuntimeError(f"RT-A.3 retains V2 receipt metadata: {table}")
