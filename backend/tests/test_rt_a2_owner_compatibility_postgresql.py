@@ -1,6 +1,5 @@
 """PostgreSQL checks for the Project-first V1 writer and Case State reader seam."""
 
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -36,18 +35,14 @@ from app.modules.project_master_data.workbench_schemas import (
 )
 from tests.g2_asset_review_helpers import seed_guarded_entry
 from tests.test_g2_authority import _apply, _ready
+from tests.test_rt_a2_cutover_postgresql import _migrated_rt_a_connection
 
 
 @pytest.fixture(scope="module")
 def migrated():
-    assert engine.dialect.name == "postgresql" and get_settings().valora_env == "test"
-    assert os.environ.get("GITHUB_ACTIONS") == "true" or (
-        engine.url.host == "127.0.0.1"
-        and engine.url.port == 55417
-        and engine.url.database == "valora_issue217_disposable_rt_a2_candidate"
-    )
-    with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "a2252c0f0001"
+    assert get_settings().valora_env == "test"
+    with _migrated_rt_a_connection(engine):
+        pass
 
 
 @pytest.fixture

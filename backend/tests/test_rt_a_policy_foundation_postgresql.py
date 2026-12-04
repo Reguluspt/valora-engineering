@@ -1,6 +1,5 @@
 """Test the dormant case policy and internal owner against migrated PostgreSQL."""
 
-import os
 import threading
 import time
 import uuid
@@ -22,6 +21,7 @@ from app.core.config import get_settings
 from app.core.rbac import get_current_user
 from app.db.session import SessionLocal, engine
 from app.modules.project_master_data.application.case_policy import enroll_dormant_case_policy
+from app.modules.project_master_data.application.preliminary_project_create_service import Principal
 from app.modules.project_master_data.application.guarded_case_transaction import (
     CaseLine,
     GuardedCaseError,
@@ -33,7 +33,9 @@ from app.modules.project_master_data.models import (
     Project,
     ProjectAssetLine,
     ProjectCasePolicy,
+    Role,
     User,
+    UserRole,
     UserSession,
     WorkbenchSession,
 )
@@ -48,23 +50,55 @@ from tests import test_g2_supplier_quotes as quotes
 from tests import test_s13_pr_004_column_mapping as mapping
 from tests.test_g2_authority import _apply, _ready
 from tests.test_preliminary_project_create_api import client as _client
-from tests.test_preliminary_project_create_postgresql import principal as _principal
+from tests.test_preliminary_project_create_postgresql import principal as _legacy_principal  # noqa: F401, used by pytest
+from tests.test_rt_a2_cutover_postgresql import _migrated_rt_a_connection, _rt_a_database_lane
 
 client = _client
-principal = _principal
+
+
+
+@pytest.fixture
+def principal(request, monkeypatch):
+    lane, _ = _rt_a_database_lane(engine)
+    if lane != "a3":
+        return request.getfixturevalue("_legacy_principal")
+
+    # The Issue217 fixture retains its own local endpoint pin. Seed its same
+    # real creator identity here after independently qualifying the A3 lane.
+    with _migrated_rt_a_connection(engine):
+        pass
+    monkeypatch.setenv("VALORA_PRELIMINARY_CREATE_ENABLED", "true")
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        org = OrganizationProfile(legal_name="Synthetic issue217", organization_slug=f"i217-{uuid.uuid4().hex}")
+        db.add(org)
+        db.flush()
+        actor = User(organization_id=org.id, email="synthetic@example.invalid", full_name="Synthetic actor")
+        role = Role(code=f"i217-{uuid.uuid4().hex}", display_name="Synthetic owner",
+                    permissions=["project:create", "project:read"])
+        db.add_all([actor, role])
+        db.flush()
+        db.add(UserRole(user_id=actor.id, role_id=role.id))
+        sid = uuid.uuid4()
+        db.add(UserSession(
+            id=sid,
+            user_id=actor.id,
+            organization_id=org.id,
+            access_token_hash=hash_token(str(sid)),
+            csrf_token_hash=hash_token("issue217-synthetic-csrf"),
+            access_expires_at=now + timedelta(hours=1),
+            idle_expires_at=now + timedelta(hours=1),
+            absolute_expires_at=now + timedelta(hours=2),
+        ))
+        principal = Principal(org.id, actor.id, sid)
+        db.commit()
+        return principal
 
 
 @pytest.fixture(autouse=True)
 def migrated_schema():
-    url = engine.url
-    assert url.get_backend_name() == "postgresql" and os.environ.get("VALORA_ENV") == "test"
-    assert os.environ.get("GITHUB_ACTIONS") == "true" or (
-        url.host == "127.0.0.1"
-        and url.port == 55417
-        and url.database == "valora_issue217_disposable_rt_a2_candidate"
-    )
-    with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "a2252c0f0001"
+    with _migrated_rt_a_connection(engine):
+        pass
 
 
 @pytest.fixture
@@ -509,7 +543,7 @@ def _seed_golden_workbench(db, size):
 def test_v1_golden_on_migrated_catalog(size):
     with Session(engine, expire_on_commit=False) as db, pytest.MonkeyPatch.context() as monkeypatch:
         head = db.scalar(text("SELECT version_num FROM alembic_version"))
-        assert head == "a2252c0f0001"
+        assert head == _rt_a_database_lane(engine)[1]
         assert get_settings().valora_env == "test"
         entry = _seed_golden_workbench(db, size)
 

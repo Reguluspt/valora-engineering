@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from app.modules.project_master_data.price_work_schemas import OwnerInvocation
+
 
 class ExpectedAssetLineVersion(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -105,3 +107,16 @@ class WorkbenchPreparationSnapshot(BaseModel):
     can_confirm: bool
     can_withdraw: bool
     can_edit_description: bool
+
+
+class ConfirmAssetWorkbenchV2(ConfirmProjectAssetWorkbenchRequest, OwnerInvocation):
+    contract_version: Literal["asset-workbench-confirmation-v2"]
+
+
+class WithdrawAssetWorkbenchV2(WithdrawProjectAssetWorkbenchConfirmationRequest, OwnerInvocation):
+    contract_version: Literal["asset-workbench-withdrawal-v2"]
+
+
+class WorkbenchCommandResultV2(WorkbenchCommandResult):
+    contract_version: Literal["asset-workbench-confirmation-v2", "asset-workbench-withdrawal-v2"]
+    invocation_epoch: Literal[1]

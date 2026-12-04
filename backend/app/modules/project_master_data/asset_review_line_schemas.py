@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from app.modules.project_master_data.price_work_schemas import OwnerInvocation
+
 
 class LineCommandRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -73,3 +75,16 @@ class LineCommandResponse(BaseModel):
     replayed: bool
     historical: bool
     current_case_version: str
+
+
+class ValidateAssetLineV2(ValidateProjectAssetLineRequest, OwnerInvocation):
+    contract_version: Literal["asset-line-validation-v2"]
+
+
+class DecideAssetLineReviewV2(DecideProjectAssetLineReviewRequest, OwnerInvocation):
+    contract_version: Literal["asset-line-human-review-v2"]
+
+
+class LineCommandResultV2(LineCommandResult):
+    contract_version: Literal["asset-line-validation-v2", "asset-line-human-review-v2"]
+    invocation_epoch: Literal[1]

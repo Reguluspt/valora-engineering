@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
-from app.core.audit import log_audit_event
+from app.core.audit import log_audit_event, sanitize_payload
 from app.db.mixins import utc_now
 from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.application.asset_review_authority import lock_project, resolve_authority, canonical_digest
@@ -16,10 +16,11 @@ from app.modules.project_master_data.application.asset_workbench_authority impor
     content_binding, request_digest, audit_binding, description_ready,
 )
 from app.modules.project_master_data.asset_workbench_schemas import (
-    ConfirmProjectAssetWorkbenchRequest, WithdrawProjectAssetWorkbenchConfirmationRequest, WorkbenchCommandResult,
+    ConfirmAssetWorkbenchV2, ConfirmProjectAssetWorkbenchRequest, WithdrawAssetWorkbenchV2,
+    WithdrawProjectAssetWorkbenchConfirmationRequest, WorkbenchCommandResult, WorkbenchCommandResultV2,
 )
 from app.modules.project_master_data.models import (
-    AssetWorkbenchCommandReceipt, ProjectAssetWorkbenchConfirmation, ProjectAssetWorkbenchWithdrawal,
+    AssetWorkbenchCommandReceipt, AuditEvent, ProjectAssetWorkbenchConfirmation, ProjectAssetWorkbenchWithdrawal, User,
 )
 
 
@@ -33,7 +34,8 @@ def _response(snapshot, receipt, *, replayed):
     else:
         current = bool(state.withdrawn and state.reversal and state.reversal.id == record.id
                        and record.content_binding == content_binding(snapshot))
-    return {"result": WorkbenchCommandResult.model_validate(receipt.response_metadata).model_dump(mode="json"),
+    schema = WorkbenchCommandResult if receipt.contract_version.endswith("-v1") else WorkbenchCommandResultV2
+    return {"result": schema.model_validate(receipt.response_metadata).model_dump(mode="json"),
             "replayed": replayed, "historical": not current, "current_case_version": snapshot.case_version}
 
 
@@ -43,7 +45,7 @@ def read_asset_workbench_receipt(db, *, actor, org_id, project_id, command_id):
         require_line_access(db, actor=actor, org_id=org_id, project_id=project_id)
         receipt = db.query(AssetWorkbenchCommandReceipt).filter_by(organization_id=org_id,
             project_id=project_id, actor_user_id=actor.id, command_id=command_id).first()
-        if not receipt:
+        if not receipt or not receipt.contract_version.endswith("-v1"):
             raise HTTPException(404, detail="Command receipt not found")
         return _response(resolve_authority_snapshot, receipt, replayed=False)
 
@@ -57,10 +59,17 @@ def _execute(db, *, actor, org_id, project_id, request):
     digest = request_digest(org_id=org_id, actor_id=persisted.id, project_id=project_id, request=invocation)
     receipt = db.query(AssetWorkbenchCommandReceipt).filter_by(organization_id=org_id, command_id=request.command_id).first()
     if receipt:
-        if receipt.project_id != project_id or receipt.actor_user_id != persisted.id or receipt.request_sha256 != digest:
+        if (receipt.project_id != project_id or receipt.actor_user_id != persisted.id or receipt.request_sha256 != digest
+                or receipt.contract_version != request.contract_version):
             conflict("asset_workbench_command_reuse_conflict")
         return _response(snapshot, receipt, replayed=True)
     require_v1_case_mutation(db, snapshot.project)
+    return _perform(db, snapshot, persisted.id, session.id, request, digest)
+
+
+def _perform(db, snapshot, actor_id, session_id, request, digest, *, owner=None):
+    org_id, project_id = snapshot.project.organization_id, snapshot.project.id
+    invocation = request.model_dump(mode="json")
     if value(snapshot.project.status) != "draft":
         raise HTTPException(400, detail="Project must be DRAFT")
     if (request.expected_project_row_version != snapshot.project.row_version
@@ -90,24 +99,42 @@ def _execute(db, *, actor, org_id, project_id, request):
 
     receipt_id, record_id, now = uuid.uuid4(), uuid.uuid4(), utc_now()
     binding = content_binding(snapshot)
-    result = WorkbenchCommandResult(command_id=request.command_id, receipt_id=receipt_id,
+    variant = {}
+    result_version = {}
+    if owner is not None:
+        result_version["invocation_epoch"] = 1
+        variant = {
+            "invocation_epoch": 1, "auth_session_id": owner.actor.auth_session_id,
+            "auth_incarnation_sha256": owner.actor.auth_incarnation_sha256, "audit_id": uuid.uuid4(),
+            "invocation_binding": invocation,
+        }
+    schema = WorkbenchCommandResult if owner is None else WorkbenchCommandResultV2
+    result = schema(command_id=request.command_id, receipt_id=receipt_id,
         project_id=project_id, contract_version=request.contract_version,
         confirmation_id=record_id if confirming else state.latest.id,
         reversal_id=None if confirming else record_id,
-        project_row_version=snapshot.project.row_version + 1, created_at=now).model_dump(mode="json")
+        project_row_version=snapshot.project.row_version + 1, created_at=now, **result_version).model_dump(mode="json")
     receipt = AssetWorkbenchCommandReceipt(id=receipt_id, organization_id=org_id, project_id=project_id,
-        actor_user_id=persisted.id, session_id=session.id, created_at=now, command_id=request.command_id,
-        contract_version=request.contract_version, request_sha256=digest, response_metadata=result)
-    try:
-        with db.begin_nested():
-            db.add(receipt)
+        actor_user_id=actor_id, session_id=session_id, created_at=now, command_id=request.command_id,
+        contract_version=request.contract_version, request_sha256=digest, response_metadata=result, **variant)
+    if owner is None:
+        try:
+            with db.begin_nested():
+                db.add(receipt)
+                db.flush()
+        except IntegrityError as exc:
+            if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_aw_receipt_command":
+                conflict("asset_workbench_command_reuse_conflict")
+            raise
+    else:
+        from app.modules.project_master_data.application.price_work_transactions import _values
+
+        before_project = _values(snapshot.project)
+        with owner.ledger.reserve():
+            owner.ledger.insert(receipt)
             db.flush()
-    except IntegrityError as exc:
-        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_aw_receipt_command":
-            conflict("asset_workbench_command_reuse_conflict")
-        raise
-    common = dict(id=record_id, organization_id=org_id, project_id=project_id, actor_user_id=persisted.id,
-        session_id=session.id, created_at=now, receipt_id=receipt_id, seal_id=snapshot.seal.id,
+    common = dict(id=record_id, organization_id=org_id, project_id=project_id, actor_user_id=actor_id,
+        session_id=session_id, created_at=now, receipt_id=receipt_id, seal_id=snapshot.seal.id,
         authoritative_set_sha256=snapshot.seal.authoritative_set_sha256, membership_version=snapshot.seal.membership_version,
         contract_version=request.contract_version, content_sha256=canonical_digest(binding), content_binding=binding,
         invocation_binding=invocation, pre_row_version=snapshot.project.row_version,
@@ -121,13 +148,25 @@ def _execute(db, *, actor, org_id, project_id, request):
     else:
         record = ProjectAssetWorkbenchWithdrawal(**common, confirmation_id=state.latest.id)
         event, command = "ProjectAssetWorkbenchConfirmationWithdrawn", "WithdrawProjectAssetWorkbenchConfirmation"
-    db.add(record)
     snapshot.project.row_version += 1
-    db.flush()
-    log_audit_event(db, event_name=event, command_name=command, entity_type="Project", entity_id=project_id,
-        organization_id=org_id, actor_user_id=persisted.id, payload=audit_binding(record, receipt))
-    require_line_access(db, actor=actor, org_id=org_id, project_id=project_id, locked=True)
-    after = resolve_authority(db, org_id=org_id, project_id=project_id, locked=True)
+    if owner is None:
+        db.add(record)
+        db.flush()
+        log_audit_event(db, event_name=event, command_name=command, entity_type="Project", entity_id=project_id,
+            organization_id=org_id, actor_user_id=actor_id, payload=audit_binding(record, receipt))
+        require_line_access(db, actor=db.get(User, actor_id), org_id=org_id, project_id=project_id, locked=True)
+        after = resolve_authority(db, org_id=org_id, project_id=project_id, locked=True)
+    else:
+        from app.modules.project_master_data.application.price_work_authority import read_authority
+
+        owner.check()
+        owner.ledger.update(snapshot.project, before_project)
+        owner.ledger.insert(record)
+        owner.ledger.insert(AuditEvent(id=receipt.audit_id, created_at=now, event_name=event, command_name=command,
+            entity_type="Project", entity_id=project_id, organization_id=org_id, actor_user_id=actor_id,
+            payload=sanitize_payload(audit_binding(record, receipt))))
+        db.flush()
+        after = read_authority(db, owner.inputs)
     return _response(after, receipt, replayed=False)
 
 
@@ -146,3 +185,25 @@ def confirm_project_asset_workbench(db, *, actor, org_id, project_id, request):
 def withdraw_project_asset_workbench_confirmation(db, *, actor, org_id, project_id, request):
     return _execute(db, actor=actor, org_id=org_id, project_id=project_id,
                     request=_validated_request(WithdrawProjectAssetWorkbenchConfirmationRequest, request))
+
+
+def execute_workbench_v2(owner, request: ConfirmAssetWorkbenchV2 | WithdrawAssetWorkbenchV2):
+    from app.modules.project_master_data.application.price_work_authority import verify_invocation
+
+    owner.check()
+    snapshot, actor = owner.snapshot, owner.actor
+    digest = request_digest(
+        org_id=actor.organization_id, actor_id=actor.actor_user_id, project_id=snapshot.project.id,
+        request=request.model_dump(mode="json"),
+    )
+    receipt = owner.db.query(AssetWorkbenchCommandReceipt).filter_by(
+        organization_id=actor.organization_id, command_id=request.command_id
+    ).first()
+    if receipt is not None:
+        if (receipt.project_id != snapshot.project.id or receipt.actor_user_id != actor.actor_user_id
+                or receipt.contract_version != request.contract_version or receipt.request_sha256 != digest):
+            conflict("asset_workbench_command_reuse_conflict")
+        return _response(snapshot, receipt, replayed=True)
+    verify_invocation(request, actor, snapshot)
+    return _perform(owner.db, snapshot, actor.actor_user_id, actor.workbench_session_id,
+                    request, digest, owner=owner)

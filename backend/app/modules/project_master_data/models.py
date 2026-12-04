@@ -4630,3 +4630,16 @@ from app.modules.project_master_data.price_evidence_models import (  # noqa: E40
 
 
 
+
+# Internal Price Work fact metadata is imported with the registered project models.
+from app.modules.project_master_data.price_work_models import (  # noqa: E402, F401
+    PriceWorkBusinessCommandReceipt,
+    PriceWorkConfirmation,
+    PriceWorkConfirmationLine,
+    PriceWorkConfirmationPair,
+    PriceWorkConfirmationWithdrawal,
+    PriceWorkSelection,
+    PriceWorkSourceInput,
+    PriceWorkSourceRetirement,
+    PriceWorkSourceRevision,
+)
