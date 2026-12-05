@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest
+from app.modules.project_master_data.asset_review_line_schemas import DecideAssetLineReviewV2, ValidateAssetLineV2
 from app.modules.project_master_data.application.asset_line_validation_rules import (
     REFERENCE_FIELDS, RULE_CONTRACT, input_digest, line_reference_facts, rule_digest, value,
 )
@@ -32,8 +33,10 @@ def load_references(db, lines, *, locked):
 def receipt_integrity(receipt, proof, audits):
     expected_event = ("ProjectAssetLineValidated" if isinstance(proof, AssetLineValidationGeneration)
                       else "ProjectAssetLineReviewDecided")
-    expected_contract = ("asset-line-validation-v1" if isinstance(proof, AssetLineValidationGeneration)
-                         else "asset-line-human-review-v1")
+    validation = isinstance(proof, AssetLineValidationGeneration)
+    contract_family = "asset-line-validation" if validation else "asset-line-human-review"
+    v2 = receipt.contract_version == f"{contract_family}-v2"
+    expected_contract = f"{contract_family}-v2" if v2 else f"{contract_family}-v1"
     command = ("ValidateProjectAssetLine" if isinstance(proof, AssetLineValidationGeneration)
                else "DecideProjectAssetLineReview")
     bindings = {"command_id": str(receipt.command_id), "proof_id": str(proof.id),
@@ -43,9 +46,31 @@ def receipt_integrity(receipt, proof, audits):
         "pre_row_version": proof.pre_row_version, "post_row_version": proof.post_row_version,
         "official_input_sha256": proof.official_input_sha256, "reference_sha256": proof.reference_sha256,
         "rule_sha256": proof.rule_sha256, "contract_version": expected_contract}
+    if v2:
+        from pydantic import ValidationError
+
+        try:
+            schema = ValidateAssetLineV2 if validation else DecideAssetLineReviewV2
+            request = schema.model_validate(receipt.invocation_binding)
+        except ValidationError:
+            return False
+        if (receipt.invocation_epoch != 1 or request.command_id != receipt.command_id
+                or request.workbench_session_id != receipt.session_id or request.expected_row_version != proof.pre_row_version
+                or request.expected_seal_id != proof.seal_id or request.expected_membership_version != proof.membership_version
+                or (not validation and (request.target_review_status != proof.target_review_status
+                                        or request.reason_note != proof.reason_note))
+                or receipt.request_sha256 != canonical_digest({
+                    "organization_id": str(receipt.organization_id), "actor_user_id": str(receipt.actor_user_id),
+                    "project_id": str(receipt.project_id), "line_id": str(receipt.line_id),
+                    "request": request.model_dump(mode="json"),
+                })):
+            return False
+        bindings.update(invocation_epoch=1, auth_incarnation_sha256=receipt.auth_incarnation_sha256,
+                        invocation_digest=receipt.request_sha256)
     matching = [a for a in audits if a.event_name == expected_event
                 and a.entity_id == receipt.line_id and a.actor_user_id == receipt.actor_user_id
                 and a.organization_id == receipt.organization_id
+                and (not v2 or (a.id == receipt.audit_id and a.created_at == receipt.created_at))
                 and a.entity_type == "ProjectAssetLine" and a.command_name == command
                 and a.payload and all(a.payload.get(f) == v for f, v in bindings.items())]
     result = receipt.response_metadata
@@ -60,6 +85,7 @@ def receipt_integrity(receipt, proof, audits):
     return bool(receipt.contract_version == expected_contract and proof.confirmed
                 and metadata_matches and result.get("receipt_id") == str(receipt.id)
                 and result.get("contract_version") == expected_contract
+                and (not v2 or result.get("invocation_epoch") == 1)
                 and all(getattr(receipt, f) == getattr(proof, f) for f in
                         ("organization_id", "project_id", "line_id", "actor_user_id", "session_id"))
                 and result.get("proof_id") == str(proof.id)

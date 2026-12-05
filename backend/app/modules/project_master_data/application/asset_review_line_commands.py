@@ -7,10 +7,11 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from pydantic import ValidationError
 
-from app.core.audit import log_audit_event
+from app.core.audit import log_audit_event, sanitize_payload
 from app.db.mixins import utc_now
 from app.modules.project_master_data.asset_review_line_schemas import (
     ValidateProjectAssetLineRequest, DecideProjectAssetLineReviewRequest, LineCommandResult,
+    DecideAssetLineReviewV2, LineCommandResultV2, ValidateAssetLineV2,
 )
 from app.modules.project_master_data.application.case_policy import require_v1_case_mutation
 from app.modules.project_master_data.application.asset_review_authority import (
@@ -69,8 +70,9 @@ def _line(snapshot, line_id):
 
 
 def _receipt_response(db, snapshot, receipt, *, replayed):
-    proof_type = (AssetLineValidationGeneration if receipt.contract_version == "asset-line-validation-v1"
-                  else AssetLineHumanDecision)
+    proof_type = (AssetLineValidationGeneration if receipt.contract_version in
+                  {"asset-line-validation-v1", "asset-line-validation-v2"} else AssetLineHumanDecision)
+    result_schema = LineCommandResult if receipt.contract_version.endswith("-v1") else LineCommandResultV2
     proof = db.query(proof_type).filter_by(receipt_id=receipt.id,
         organization_id=receipt.organization_id, project_id=receipt.project_id, line_id=receipt.line_id).first()
     audits = db.query(AuditEvent).filter_by(organization_id=receipt.organization_id,
@@ -95,7 +97,7 @@ def _receipt_response(db, snapshot, receipt, *, replayed):
     # A receipt proves historical execution, never completion of the current set.
     historical = not (snapshot.seal_current and latest and latest.id == proof.id
                       and current and line.row_version == proof.post_row_version)
-    return {"result": LineCommandResult.model_validate(receipt.response_metadata).model_dump(mode="json"),
+    return {"result": result_schema.model_validate(receipt.response_metadata).model_dump(mode="json"),
             "replayed": replayed, "historical": historical, "current_case_version": snapshot.case_version}
 
 
@@ -105,7 +107,7 @@ def read_asset_review_receipt(db, *, actor, org_id, project_id, line_id, command
     require_line_access(db, actor=actor, org_id=org_id, project_id=project_id)
     receipt = db.query(AssetReviewCommandReceipt).filter_by(organization_id=org_id,
         project_id=project_id, line_id=line_id, actor_user_id=actor.id, command_id=command_id).first()
-    if not receipt:
+    if not receipt or not receipt.contract_version.endswith("-v1"):
         raise HTTPException(404, detail="Command receipt not found")
     return _receipt_response(db, snapshot, receipt, replayed=False)
 
@@ -122,10 +124,16 @@ def _execute(db, *, actor, org_id, project_id, line_id, request):
                                                           command_id=request.command_id).first()
     if receipt:
         if (receipt.project_id != project_id or receipt.line_id != line_id
-                or receipt.actor_user_id != persisted.id or receipt.request_sha256 != request_digest):
+                or receipt.actor_user_id != persisted.id or receipt.request_sha256 != request_digest
+                or receipt.contract_version != request.contract_version):
             conflict("asset_review_command_reuse_conflict")
         return _receipt_response(db, snapshot, receipt, replayed=True)
     require_v1_case_mutation(db, snapshot.project)
+    return _perform(db, snapshot, line, persisted.id, session.id, request, request_digest)
+
+
+def _perform(db, snapshot, line, actor_id, session_id, request, request_digest, *, owner=None):
+    org_id, project_id, line_id = snapshot.project.organization_id, snapshot.project.id, line.id
     if value(snapshot.project.status) != "draft":
         raise HTTPException(400, detail="Project must be DRAFT")
     if request.expected_case_version != snapshot.case_version or request.expected_row_version != line.row_version:
@@ -171,23 +179,40 @@ def _execute(db, *, actor, org_id, project_id, line_id, request):
     else:
         metadata.update(target_review_status=request.target_review_status,
                         decision_version=prior.decision_version + 1 if prior else 1, reversal_id=reversal_id)
-    result = LineCommandResult(**metadata).model_dump(mode="json")
+    variant = {}
+    if owner is not None:
+        metadata["invocation_epoch"] = 1
+        variant = {
+            "invocation_epoch": 1, "auth_session_id": owner.actor.auth_session_id,
+            "auth_incarnation_sha256": owner.actor.auth_incarnation_sha256, "audit_id": uuid.uuid4(),
+            "invocation_binding": request.model_dump(mode="json"),
+        }
+    schema = LineCommandResult if owner is None else LineCommandResultV2
+    result = schema(**metadata).model_dump(mode="json")
     receipt = AssetReviewCommandReceipt(id=receipt_id, organization_id=org_id,
-        project_id=project_id, line_id=line_id, actor_user_id=persisted.id, session_id=session.id,
+        project_id=project_id, line_id=line_id, actor_user_id=actor_id, session_id=session_id,
         created_at=now, command_id=request.command_id, contract_version=request.contract_version,
-        request_sha256=request_digest, response_metadata=result)
-    # The tenant-wide UUID may race on a different Project. Reserve it before any
-    # line/proof/audit write; only the unique-command violation becomes a 409.
-    try:
-        with db.begin_nested():
-            db.add(receipt)
+        request_sha256=request_digest, response_metadata=result, **variant)
+    if owner is None:
+        # The tenant-wide UUID may race on a different Project. Reserve it before any
+        # line/proof/audit write; only the unique-command violation becomes a 409.
+        try:
+            with db.begin_nested():
+                db.add(receipt)
+                db.flush()
+        except IntegrityError as exc:
+            if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_ar_receipt_command":
+                conflict("asset_review_command_reuse_conflict")
+            raise
+    else:
+        from app.modules.project_master_data.application.price_work_transactions import _values
+
+        before_line = _values(line)
+        with owner.ledger.reserve():
+            owner.ledger.insert(receipt)
             db.flush()
-    except IntegrityError as exc:
-        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_ar_receipt_command":
-            conflict("asset_review_command_reuse_conflict")
-        raise
     proof_args = dict(id=proof_id, organization_id=org_id, project_id=project_id,
-        line_id=line_id, actor_user_id=persisted.id, session_id=session.id,
+        line_id=line_id, actor_user_id=actor_id, session_id=session_id,
         receipt_id=receipt_id, seal_id=snapshot.seal.id, membership_version=snapshot.seal.membership_version,
         **{f: state[f] for f in ("official_input_sha256", "reference_sha256", "rule_sha256")},
         pre_row_version=line.row_version, post_row_version=line.row_version + 1, confirmed=True, created_at=now)
@@ -204,17 +229,12 @@ def _execute(db, *, actor, org_id, project_id, line_id, request):
             validation_generation_id=gen.id if gen else None)
         line.review_status = request.target_review_status
         event, command = "ProjectAssetLineReviewDecided", "DecideProjectAssetLineReview"
-    db.add(proof)
     line.row_version += 1
-    db.flush()
-    if reversal_id:
-        db.add(AssetLineDecisionReversal(id=reversal_id, organization_id=org_id, project_id=project_id,
-            line_id=line_id, actor_user_id=persisted.id, session_id=session.id, created_at=now,
-            prior_decision_id=prior.id, successor_decision_id=proof_id))
-    log_audit_event(db, event_name=event, command_name=command, entity_type="ProjectAssetLine",
-        entity_id=line_id, organization_id=org_id, actor_user_id=persisted.id,
-        payload={"command_id": str(request.command_id), "receipt_id": str(receipt_id),
-            "proof_id": str(proof_id), "project_id": str(project_id), "session_id": str(session.id),
+    reversal = AssetLineDecisionReversal(id=reversal_id, organization_id=org_id, project_id=project_id,
+        line_id=line_id, actor_user_id=actor_id, session_id=session_id, created_at=now,
+        prior_decision_id=prior.id, successor_decision_id=proof_id) if reversal_id else None
+    payload = {"command_id": str(request.command_id), "receipt_id": str(receipt_id),
+            "proof_id": str(proof_id), "project_id": str(project_id), "session_id": str(session_id),
             "pre_row_version": proof.pre_row_version, "post_row_version": proof.post_row_version,
             "seal_id": str(snapshot.seal.id), "membership_version": snapshot.seal.membership_version,
             "official_input_sha256": proof.official_input_sha256, "reference_sha256": proof.reference_sha256,
@@ -226,9 +246,33 @@ def _execute(db, *, actor, org_id, project_id, line_id, request):
             "finding_codes": [f["code"] for f in result["findings"]],
             "reason_present": bool(getattr(request, "reason_note", None)),
             "prior_decision_id": str(prior.id) if not validation and prior else None,
-            "reversal_id": str(reversal_id) if reversal_id else None})
-    require_line_access(db, actor=actor, org_id=org_id, project_id=project_id, locked=True)
-    after = resolve_authority(db, org_id=org_id, project_id=project_id, locked=True)
+            "reversal_id": str(reversal_id) if reversal_id else None}
+    if owner is None:
+        db.add(proof)
+        db.flush()
+        if reversal is not None:
+            db.add(reversal)
+        log_audit_event(db, event_name=event, command_name=command, entity_type="ProjectAssetLine",
+            entity_id=line_id, organization_id=org_id, actor_user_id=actor_id, payload=payload)
+        actor = db.get(User, actor_id)
+        require_line_access(db, actor=actor, org_id=org_id, project_id=project_id, locked=True)
+        after = resolve_authority(db, org_id=org_id, project_id=project_id, locked=True)
+    else:
+        owner.check()
+        owner.ledger.update(line, before_line)
+        owner.ledger.insert(proof)
+        db.flush()
+        if reversal is not None:
+            owner.ledger.insert(reversal)
+        payload.update(invocation_epoch=1, auth_incarnation_sha256=receipt.auth_incarnation_sha256,
+                       invocation_digest=receipt.request_sha256)
+        owner.ledger.insert(AuditEvent(id=receipt.audit_id, created_at=now, event_name=event, command_name=command,
+            entity_type="ProjectAssetLine", entity_id=line_id, organization_id=org_id, actor_user_id=actor_id,
+            payload=sanitize_payload(payload)))
+        db.flush()
+        from app.modules.project_master_data.application.price_work_authority import read_authority
+
+        after = read_authority(db, owner.inputs)
     return _receipt_response(db, after, receipt, replayed=False)
 
 
@@ -247,3 +291,24 @@ def _validated_request(schema, request):
         return schema.model_validate(request)
     except ValidationError:
         raise HTTPException(400, detail="Invalid Asset Review command contract") from None
+
+
+def execute_line_v2(owner, request: ValidateAssetLineV2 | DecideAssetLineReviewV2, line_id):
+    from app.modules.project_master_data.application.price_work_authority import verify_invocation
+
+    owner.check()
+    snapshot, actor = owner.snapshot, owner.actor
+    project_id = snapshot.project.id
+    line = _line(snapshot, line_id)
+    digest = canonical_request_digest(organization_id=actor.organization_id, actor_user_id=actor.actor_user_id,
+        project_id=project_id, line_id=line_id, request=request)
+    receipt = owner.db.query(AssetReviewCommandReceipt).filter_by(organization_id=actor.organization_id,
+                                                                command_id=request.command_id).first()
+    if receipt is not None:
+        if (receipt.project_id != project_id or receipt.line_id != line_id or receipt.actor_user_id != actor.actor_user_id
+                or receipt.contract_version != request.contract_version or receipt.request_sha256 != digest):
+            conflict("asset_review_command_reuse_conflict")
+        return _receipt_response(owner.db, snapshot, receipt, replayed=True)
+    verify_invocation(request, actor, snapshot)
+    return _perform(owner.db, snapshot, line, actor.actor_user_id, actor.workbench_session_id,
+                    request, digest, owner=owner)

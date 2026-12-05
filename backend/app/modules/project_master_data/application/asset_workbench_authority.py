@@ -9,7 +9,7 @@ from app.modules.project_master_data.application.asset_review_provider import _m
 from app.modules.project_master_data.application.asset_line_validation_rules import rule_digest
 from app.modules.project_master_data.asset_workbench_schemas import (
     ConfirmProjectAssetWorkbenchRequest, WithdrawProjectAssetWorkbenchConfirmationRequest,
-    WorkbenchCommandResult,
+    WorkbenchCommandResult, ConfirmAssetWorkbenchV2, WithdrawAssetWorkbenchV2, WorkbenchCommandResultV2,
 )
 from app.modules.project_master_data.models import (
     AssetWorkbenchCommandReceipt, ProjectAssetWorkbenchConfirmation,
@@ -71,7 +71,7 @@ def record_digest(record):
 
 def audit_binding(record, receipt):
     confirmation = isinstance(record, ProjectAssetWorkbenchConfirmation)
-    return {"command_id": str(receipt.command_id), "receipt_id": str(receipt.id),
+    binding = {"command_id": str(receipt.command_id), "receipt_id": str(receipt.id),
         "confirmation_id": str(record.id if confirmation else record.confirmation_id),
         "reversal_id": None if confirmation else str(record.id),
         "project_id": str(record.project_id), "session_id": str(record.session_id),
@@ -81,6 +81,10 @@ def audit_binding(record, receipt):
         "request_sha256": receipt.request_sha256,
         "pre_row_version": record.pre_row_version, "post_row_version": record.post_row_version,
         "confirmed": True, "reason_present": record.reason_note is not None}
+    if receipt.contract_version in {"asset-workbench-confirmation-v2", "asset-workbench-withdrawal-v2"}:
+        binding.update(invocation_epoch=1, auth_incarnation_sha256=receipt.auth_incarnation_sha256,
+                       invocation_digest=receipt.request_sha256)
+    return binding
 
 
 def receipt_integrity(record, receipt, audits):
@@ -88,9 +92,19 @@ def receipt_integrity(record, receipt, audits):
         return False
     try:
         confirming = isinstance(record, ProjectAssetWorkbenchConfirmation)
-        schema = ConfirmProjectAssetWorkbenchRequest if confirming else WithdrawProjectAssetWorkbenchConfirmationRequest
+        v2 = record.contract_version in {"asset-workbench-confirmation-v2", "asset-workbench-withdrawal-v2"}
+        if v2:
+            schema = ConfirmAssetWorkbenchV2 if confirming else WithdrawAssetWorkbenchV2
+            result_schema = WorkbenchCommandResultV2
+            if receipt.invocation_epoch != 1 or receipt.invocation_binding != record.invocation_binding:
+                return False
+        else:
+            schema = ConfirmProjectAssetWorkbenchRequest if confirming else WithdrawProjectAssetWorkbenchConfirmationRequest
+            result_schema = WorkbenchCommandResult
         request = schema.model_validate(record.invocation_binding)
-        result = WorkbenchCommandResult.model_validate(receipt.response_metadata)
+        result = result_schema.model_validate(receipt.response_metadata)
+        if v2 and request.workbench_session_id != receipt.session_id:
+            return False
         scope = ("organization_id", "project_id", "actor_user_id", "session_id")
         if (not all(getattr(record, field) == getattr(receipt, field) for field in scope)
                 or record.contract_version != request.contract_version or receipt.contract_version != request.contract_version
@@ -122,7 +136,8 @@ def receipt_integrity(record, receipt, audits):
         matching = [a for a in audits if a.event_name == event and a.command_name == command
             and a.entity_type == "Project" and a.entity_id == record.project_id
             and a.organization_id == record.organization_id and a.actor_user_id == record.actor_user_id
-            and a.payload == bindings]
+            and a.payload == bindings
+            and (not v2 or (a.id == receipt.audit_id and a.created_at == receipt.created_at))]
         return len(matching) == 1
     except (ValueError, TypeError, KeyError, AttributeError):
         return False

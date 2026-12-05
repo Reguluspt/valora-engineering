@@ -50,9 +50,6 @@ from app.modules.project_master_data.models import (
     WorkbenchSession,
     WorkbenchSessionStatus,
     InlineEditDraft,
-    InlineEditDraftStatus,
-    UndoRedoStackEntry,
-    UndoRedoActionType,
     ProjectAssetImportBatch,
     ProjectAssetImportStagingRow,
     ImportBatchStatus,
@@ -120,6 +117,7 @@ from app.modules.project_master_data.workbench_schemas import (
     ProjectAssetImportStagingRowPaginationResponse
 )
 from app.modules.project_master_data.commands.commit_asset_line_draft import execute_commit_asset_line_draft
+from app.modules.project_master_data.application.asset_line_draft_service import DRAFT_FIELDS, stage_asset_line_draft
 from app.modules.excel_import.application.import_service import upload_excel_file_orchestrator
 from app.modules.excel_import.application.source_artifact_service import (
     get_source_artifact,
@@ -1798,9 +1796,7 @@ def save_asset_line_draft(
     if not line:
         raise HTTPException(status_code=404, detail="Asset line not found")
 
-    # Validate field allowlist (minimal safe fields)
-    ALLOWED_FIELDS = {"description", "appraised_unit_price"}
-    if payload.field_key not in ALLOWED_FIELDS:
+    if payload.field_key not in DRAFT_FIELDS:
         raise HTTPException(status_code=400, detail="Field not supported for draft editing")
 
     try:
@@ -1852,43 +1848,11 @@ def save_asset_line_draft(
         InlineEditDraft.field_key == payload.field_key
     ).first()
 
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
-
-    draft_val_dict = {"value": payload.draft_value}
-    base_val_dict = {"value": payload.base_value} if payload.base_value is not None else None
-
-    if draft:
-        draft.draft_value = draft_val_dict
-        draft.base_value = base_val_dict
-        draft.base_row_version = base_version
-        draft.updated_at = now
-    else:
-        draft = InlineEditDraft(
-            session_id=session.id,
-            target_type="ProjectAssetLine",
-            target_id=line_id,
-            field_key=payload.field_key,
-            draft_value=draft_val_dict,
-            base_value=base_val_dict,
-            base_row_version=base_version,
-            status=InlineEditDraftStatus.DRAFT,
-            updated_at=now
-        )
-        db.add(draft)
-
-    max_seq = db.query(func.max(UndoRedoStackEntry.sequence_no)).filter(UndoRedoStackEntry.session_id == session.id).scalar() or 0
-    stack = UndoRedoStackEntry(
-        session_id=session.id,
-        sequence_no=max_seq + 1,
-        target_type="ProjectAssetLine",
-        target_id=line_id,
-        field_key=payload.field_key,
-        after_value=draft_val_dict,
-        before_value=base_val_dict,
-        action_type=UndoRedoActionType.EDIT
+    now, _, _ = stage_asset_line_draft(
+        db, session_id=session.id, line_id=line_id, field_key=payload.field_key,
+        draft_value=payload.draft_value, base_value=payload.base_value,
+        base_version=base_version, draft=draft,
     )
-    db.add(stack)
     db.commit()
 
     all_drafts = db.query(InlineEditDraft).filter(

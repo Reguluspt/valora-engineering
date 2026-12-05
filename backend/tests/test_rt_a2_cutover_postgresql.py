@@ -1,8 +1,11 @@
 """Integrated cutover assertions over the actual migrated PostgreSQL catalog."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 import os
+from pathlib import Path
+import re
 from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
@@ -12,6 +15,7 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy import create_engine, delete, event, func, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.api.auth import get_cookie_keys, hash_token, refresh
 from app.api.projects import save_asset_line_draft
@@ -65,35 +69,151 @@ from tests.g2_asset_review_helpers import seed_guarded_entry
 from tests.test_g2_authority import _apply, _ready
 
 
+_A2_REVISION = "a2252c0f0001"
+_A3_REVISION = "a3252c0f0001"
+_A2_ENDPOINT = ("127.0.0.1", 55417, "valora_issue217_disposable_rt_a2_candidate", "rt_a2_migrator")
+_A3_ENDPOINT = ("127.0.0.1", 55418, "valora_issue217_disposable_rt_a3_candidate", "rt_a3_migrator")
+_A3_ROUNDTRIP_ENDPOINT = (
+    "127.0.0.1", 55418, "valora_issue217_disposable_rt_a3_roundtrip", "rt_a3_migrator",
+)
+
+
+def _rt_a_database_lane(test_engine):
+    assert test_engine.dialect.name == "postgresql" and os.environ.get("VALORA_ENV") == "test"
+    url = test_engine.url
+    endpoint = (url.host, url.port, url.database, url.username)
+    a2 = os.environ.get("VALORA_RT_A2_GUARD")
+    a3 = os.environ.get("VALORA_RT_A3_GUARD")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        assert a2 is None and a3 is None
+        assert os.environ.get("CI") == "true" and re.fullmatch(
+            r"[0-9a-f]{40}", os.environ.get("VALORA_EXPECTED_SOURCE_SHA", "")
+        )
+        assert endpoint in {
+            ("localhost", 5432, "valora", "valora"),
+            ("127.0.0.1", 5432, "valora", "valora"),
+        }
+        return "ci", _A3_REVISION
+    assert os.environ.get("VALORA_EXPECTED_SOURCE_SHA") is None
+    if endpoint in {_A3_ENDPOINT, _A3_ROUNDTRIP_ENDPOINT}:
+        assert a3 == "yes" and a2 is None
+        return "a3", _A3_REVISION
+    assert endpoint == _A2_ENDPOINT and a2 == "yes" and a3 is None
+    return "a2", _A2_REVISION
+
+
+def _a3_guard(test_engine):
+    import pg_owned
+
+    worktree = Path(__file__).resolve().parents[2]
+    root = worktree.parent
+    assert worktree == root / "worktree" and root.name == "VALORA_252_RT_A3_PRICE_WORK"
+    assert pg_owned.ROOT == root and Path(pg_owned.__file__).resolve() == root / "run" / "pg_owned.py"
+    pg_owned.owned_path(worktree)
+    identity = pg_owned.read_record(root / "evidence" / "edb" / "rt-a3-live-instance.json")
+    credentials = pg_owned.read_record(root / "credentials" / "runtime.json")["db"]
+    assert identity["status"] == "PASS" and set(identity["databases"]) == set(pg_owned.DBS.values())
+    assert set(credentials) == {"rt_a3_migrator", "rt_a3_app", "rt_a3_fixture", "rt_a3_observer"}
+    assert test_engine.url.password == credentials["rt_a3_migrator"]
+    pg_owned.check_instance(identity)
+    return pg_owned, identity, credentials
+
+
+def _verify_a3_connection(dbapi_connection, guard, database, role):
+    owner, identity, _ = guard
+    owner.check_db(dbapi_connection, identity, database, role)
+    with dbapi_connection.cursor() as cursor:
+        cursor.execute("""SELECT rolsuper, rolcreaterole, rolbypassrls,
+                            (SELECT count(*) FROM pg_auth_members WHERE member=oid)
+                          FROM pg_roles WHERE rolname=current_user""")
+        assert cursor.fetchone() == (False, False, False, 0)
+    if not dbapi_connection.autocommit:
+        dbapi_connection.rollback()
+
+
+@contextmanager
+def _migrated_rt_a_connection(test_engine):
+    lane, revision = _rt_a_database_lane(test_engine)
+    guard = _a3_guard(test_engine) if lane == "a3" else None
+    with test_engine.connect() as conn:
+        if guard is not None:
+            _verify_a3_connection(conn.connection.driver_connection, guard,
+                                  test_engine.url.database, test_engine.url.username)
+        assert conn.execute(text("""
+            SELECT current_user, session_user, version_num FROM public.alembic_version
+        """)).one() == (test_engine.url.username, test_engine.url.username, revision)
+        yield conn, revision
+
+
 @pytest.fixture(scope="module")
 def roles():
-    assert engine.dialect.name == "postgresql" and os.environ.get("VALORA_ENV") == "test"
-    local = os.environ.get("GITHUB_ACTIONS") != "true"
-    if local:
-        assert (engine.url.host, engine.url.port, engine.url.database, engine.url.username) == (
-            "127.0.0.1", 55417, "valora_issue217_disposable_rt_a2_candidate", "rt_a2_migrator",
-        )
-        assert os.environ.get("VALORA_RT_A2_GUARD") == "yes"
-        from pg_owned import ROOT, read_record
-
-        secrets = read_record(ROOT / "credentials" / "runtime.json")["db"]
-        role_names = ("rt_a2_migrator", "rt_a2_app", "rt_a2_fixture", "rt_a2_observer")
-        selected = tuple(create_engine(engine.url.set(username=name, password=secrets[name])) for name in role_names)
-    else:
-        # The unchanged CI regression lane proves behavior. The ordinary-role ACL
-        # assertions below run with separately authenticated users in the local proof.
+    lane, revision = _rt_a_database_lane(engine)
+    if lane == "ci":
+        # CI shares the existing regression engine for behavior.
         selected = (engine,) * 4
+    else:
+        guard = _a3_guard(engine) if lane == "a3" else None
+        if guard is None:
+            from pg_owned import ROOT, read_record
+
+            credentials = read_record(ROOT / "credentials" / "runtime.json")["db"]
+        else:
+            credentials = guard[2]
+        names = ("migrator", "app", "fixture", "observer")
+        selected = tuple(
+            create_engine(engine.url.set(username=f"rt_{lane}_{name}", password=credentials[f"rt_{lane}_{name}"]))
+            for name in names
+        )
+        if guard is not None:
+            for role_engine in selected:
+                def check_checkout(dbapi_connection, _record, _proxy, target=role_engine.url):
+                    _verify_a3_connection(dbapi_connection, guard, target.database, target.username)
+
+                event.listen(role_engine, "checkout", check_checkout)
     try:
         for role_engine in selected:
             with role_engine.connect() as conn:
-                assert conn.execute(text("""
-                    SELECT current_user, session_user, version_num FROM alembic_version
-                """)).one() == (role_engine.url.username, role_engine.url.username, "a2252c0f0001")
+                username = role_engine.url.username
+                if lane == "a3" and username != "rt_a3_migrator":
+                    # Each ordinary connection has already matched the migrator's exact DB OID and marker.
+                    assert conn.execute(text("SELECT current_user, session_user")).one() == (username, username)
+                else:
+                    assert conn.execute(text("""
+                        SELECT current_user, session_user, version_num FROM public.alembic_version
+                    """)).one() == (username, username, revision)
         yield selected
     finally:
-        if local:
+        if lane != "ci":
             for role_engine in selected:
                 role_engine.dispose()
+
+
+@contextmanager
+def _committed_witness(case, *, writer_pids=()):
+    if case["app"].url.username != "rt_a3_app":
+        with case["observer"].connect() as conn:
+            yield conn
+        return
+
+    guard = _a3_guard(engine)
+    app_url = case["app"].url
+    assert app_url == engine.url.set(username="rt_a3_app", password=guard[2]["rt_a3_app"])
+    independent = create_engine(app_url, poolclass=NullPool, isolation_level="REPEATABLE READ")
+    try:
+        with independent.connect() as conn:
+            _verify_a3_connection(conn.connection.driver_connection, guard, app_url.database, "rt_a3_app")
+            conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+            current, login, database, pid, isolation, read_only = conn.execute(text("""
+                SELECT current_user, session_user, current_database(), pg_backend_pid(),
+                       current_setting('transaction_isolation'), current_setting('transaction_read_only')
+            """)).one()
+            assert (current, login, database, isolation, read_only) == (
+                "rt_a3_app", "rt_a3_app", app_url.database, "repeatable read", "on"
+            )
+            assert pid not in writer_pids
+            yield conn
+    finally:
+        independent.dispose()
 
 
 def _request(cookie=None, csrf=None):
@@ -107,6 +227,10 @@ def _request(cookie=None, csrf=None):
 
 @pytest.fixture
 def cohort(roles, monkeypatch):
+    return _build_cohort(roles, monkeypatch, line_count=3)
+
+
+def _build_cohort(roles, monkeypatch, *, line_count):
     migrator, app, fixture, observer = roles
     monkeypatch.setattr(cutover, "_open_guarded_case_session", lambda: Session(app, autoflush=False))
     with Session(migrator, expire_on_commit=False) as db:
@@ -120,7 +244,7 @@ def cohort(roles, monkeypatch):
         grant = UserRole(user_id=actor.id, role_id=write_role.id)
         db.add(grant)
         db.commit()
-        assert _apply(db, entry, _ready(db, entry))["created_count"] == 3
+        assert _apply(db, entry, _ready(db, entry))["created_count"] == line_count
         bench = WorkbenchSession(project_id=project.id, user_id=actor.id)
         cookie, csrf = uuid4().hex, uuid4().hex
         now = utc_now()
@@ -178,7 +302,38 @@ def _command(cohort, *, admit=True):
     )
 
 
-def _observed(case):
+def _a3_observed(case, *, writer_pids):
+    params = {
+        "org": case["organization_id"], "project": case["project_id"],
+        "actor": case["actor_id"], "auth": case["auth_id"], "event": cutover.AUDIT_NAME,
+    }
+    with _committed_witness(case, writer_pids=writer_pids) as conn:
+        project = conn.execute(text("""SELECT name, row_version FROM public.projects
+            WHERE organization_id=:org AND id=:project"""), params).one()
+        policy = conn.execute(text("""SELECT mode, epoch, row_version, current_journal_epoch
+            FROM public.project_case_policy WHERE organization_id=:org AND project_id=:project"""), params).one_or_none()
+        lines = conn.execute(text("""SELECT l.id, l.row_version FROM public.project_asset_lines l
+            JOIN public.projects p ON p.id=l.project_id
+            WHERE p.organization_id=:org AND p.id=:project ORDER BY l.id"""), params).all()
+        admissions = conn.scalars(text("""SELECT id FROM public.project_case_cutover_admissions
+            WHERE organization_id=:org AND project_id=:project ORDER BY id"""), params).all()
+        receipts = conn.scalars(text("""SELECT id FROM public.price_work_command_receipts
+            WHERE organization_id=:org AND project_id=:project ORDER BY id"""), params).all()
+        journal = conn.scalars(text("""SELECT epoch FROM public.project_case_policy_journal
+            WHERE organization_id=:org AND project_id=:project ORDER BY epoch"""), params).all()
+        audits = conn.scalars(text("""SELECT id FROM public.audit_events
+            WHERE organization_id=:org AND entity_id=:project AND event_name=:event ORDER BY id"""), params).all()
+        auth = conn.execute(text("""SELECT last_seen_at, idle_expires_at FROM public.user_sessions
+            WHERE organization_id=:org AND user_id=:actor AND id=:auth"""), params).one()
+    return {"version": project.row_version, "policy": tuple(policy) if policy is not None else None,
+            "project_name": project.name, "line_versions": tuple(lines), "admissions": tuple(admissions),
+            "receipts": tuple(receipts), "journal": tuple(journal), "audits": tuple(audits),
+            "last_seen_at": auth.last_seen_at, "idle_expires_at": auth.idle_expires_at}
+
+
+def _observed(case, *, writer_pids=()):
+    if case["app"].url.username == "rt_a3_app":
+        return _a3_observed(case, writer_pids=writer_pids)
     scope = case["organization_id"], case["project_id"]
     with Session(case["observer"]) as db:
         assert db.scalar(text("SELECT current_user")) == case["observer"].url.username
@@ -259,15 +414,35 @@ def test_atomic_cutover_and_original_outcome(cohort):
         "version": before["version"] + 1, "policy": INITIAL_TRANSITION,
         "receipts": (first.outcome.receipt_id,), "journal": (1,), "audits": (first.outcome.audit_id,),
     }
-    with Session(cohort["observer"]) as db:
-        journal = db.get(ProjectCasePolicyJournal, (cohort["organization_id"], cohort["project_id"], 1))
-        receipt = db.get(PriceWorkCommandReceipt, first.outcome.receipt_id)
-        audit = db.get(AuditEvent, receipt.audit_id)
-        assert journal.receipt_id == receipt.id and journal.preview_sha256 == receipt.preview_sha256 == command.preview_sha256
-        assert journal.case_sha256 == command.case_sha256 and journal.adoption_sha256 == EMPTY_ADOPTION
-        assert journal.created_at == receipt.created_at == audit.created_at
-        assert audit.payload["preview_digest"] == command.preview_sha256
-        assert audit.payload["request_digest"] == receipt.request_sha256
+    if cohort["app"].url.username == "rt_a3_app":
+        with _committed_witness(cohort) as db:
+            facts = db.execute(text("""
+                SELECT j.receipt_id, j.preview_sha256, j.case_sha256, j.adoption_sha256,
+                       j.created_at, r.preview_sha256, r.created_at, a.created_at,
+                       a.payload->>'preview_digest', a.payload->>'request_digest', r.request_sha256
+                FROM public.project_case_policy_journal j
+                JOIN public.price_work_command_receipts r
+                  ON (r.organization_id,r.project_id,r.id)=(j.organization_id,j.project_id,j.receipt_id)
+                JOIN public.audit_events a ON a.id=r.audit_id AND a.organization_id=r.organization_id
+                  AND a.entity_id=r.project_id AND a.actor_user_id=r.actor_user_id
+                WHERE j.organization_id=:org AND j.project_id=:project AND j.epoch=1
+                  AND r.id=:receipt AND r.actor_user_id=:actor AND a.event_name=:event
+            """), {"org": cohort["organization_id"], "project": cohort["project_id"],
+                   "receipt": first.outcome.receipt_id, "actor": cohort["actor_id"], "event": cutover.AUDIT_NAME}).one()
+            assert facts[:4] == (first.outcome.receipt_id, command.preview_sha256, command.case_sha256, EMPTY_ADOPTION)
+            assert facts[4] == facts[6] == facts[7]
+            assert facts[5] == facts[8] == command.preview_sha256
+            assert facts[9] == facts[10]
+    else:
+        with Session(cohort["observer"]) as db:
+            journal = db.get(ProjectCasePolicyJournal, (cohort["organization_id"], cohort["project_id"], 1))
+            receipt = db.get(PriceWorkCommandReceipt, first.outcome.receipt_id)
+            audit = db.get(AuditEvent, receipt.audit_id)
+            assert journal.receipt_id == receipt.id and journal.preview_sha256 == receipt.preview_sha256 == command.preview_sha256
+            assert journal.case_sha256 == command.case_sha256 and journal.adoption_sha256 == EMPTY_ADOPTION
+            assert journal.created_at == receipt.created_at == audit.created_at
+            assert audit.payload["preview_digest"] == command.preview_sha256
+            assert audit.payload["request_digest"] == receipt.request_sha256
     replay = _execute(cohort, command)
     assert replay.replayed and replay.outcome == first.outcome
     assert _observed(cohort) == after
@@ -336,7 +511,7 @@ def test_missing_admission_and_ordinary_role_denials(cohort):
     assert rejected.value.status_code == 409
     assert _observed(cohort) == before
     command = _command(cohort)
-    if cohort["app"].url.username == "rt_a2_app":
+    if cohort["app"].url.username in {"rt_a2_app", "rt_a3_app"}:
         bind = {"id": command.admission_id}
         select_admission = "SELECT id FROM project_case_cutover_admissions WHERE id=:id"
         with cohort["app"].connect() as conn:
@@ -383,10 +558,20 @@ def test_actual_transaction_faults_leave_no_success(cohort, monkeypatch, fault):
         if fault == "wrong_project":
             # Mutate the exact target below the supported owner seam to exercise
             # the persisted after-state comparison independently of statement guards.
-            db.connection().connection.driver_connection.execute(
-                "UPDATE projects SET name=%s WHERE id=%s",
-                ("Unexpected Project write", cohort["project_id"]),
-            )
+            connection = db.connection().connection.driver_connection
+            if cohort["app"].url.username == "rt_a3_app":
+                changed = connection.execute(
+                    """UPDATE public.projects SET row_version=row_version+1
+                       WHERE organization_id=%s AND id=%s RETURNING row_version""",
+                    (cohort["organization_id"], cohort["project_id"]),
+                )
+                assert changed.rowcount == 1
+                assert changed.fetchone() == (before["version"] + 2,)
+            else:
+                connection.execute(
+                    "UPDATE projects SET name=%s WHERE id=%s",
+                    ("Unexpected Project write", cohort["project_id"]),
+                )
         validator(db, *args)
         if fault == "late_write":
             db.execute(delete(Project).where(Project.id == cohort["project_id"]))
@@ -397,8 +582,11 @@ def test_actual_transaction_faults_leave_no_success(cohort, monkeypatch, fault):
     else:
         monkeypatch.setattr(cutover, "_validate_transition", mutate_then_check)
         expected = HTTPException
-    with pytest.raises(expected):
+    with pytest.raises(expected) as rejected:
         _execute(cohort, command)
+    if fault == "wrong_project" and cohort["app"].url.username == "rt_a3_app":
+        assert rejected.value.status_code == 409
+        assert rejected.value.detail == {"error_code": "cutover_final_authority_changed"}
     assert _observed(cohort) == before
 
 
@@ -449,7 +637,7 @@ def test_waiting_v1_owner_rechecks_after_cutover_ends(cohort, monkeypatch, commi
             pending = executor.submit(writer)
             assert writer_ready.wait(4)
             _blocked(observer, pids["cutover"], pids["writer"])
-            assert _observed(cohort) == before
+            assert _observed(cohort, writer_pids=pids.values()) == before
         finally:
             release.set()
         if commit:
@@ -494,7 +682,26 @@ def _refresh_request(case):
     ]})
 
 
-def _auth_witness(case):
+def _auth_witness(case, *, writer_pids=()):
+    if case["app"].url.username == "rt_a3_app":
+        scope = {"org": case["organization_id"], "actor": case["actor_id"], "sid": case["auth_id"]}
+        with _committed_witness(case, writer_pids=writer_pids) as witness:
+            facts = witness.execute(text("""
+                SELECT r.status, (SELECT count(*) FROM public.audit_events a
+                                  WHERE a.entity_id=s.id AND a.organization_id=s.organization_id
+                                    AND a.actor_user_id=s.user_id AND a.event_name='auth.session.refreshed')
+                FROM public.refresh_token_records r JOIN public.user_sessions s ON s.id=r.user_session_id
+                WHERE s.id=:sid AND s.organization_id=:org AND s.user_id=:actor AND r.status!='active'
+                ORDER BY r.id
+            """), scope).all()
+        with case["observer"].connect() as observer:
+            lifecycle = observer.scalars(text("""
+                SELECT r.status FROM public.refresh_token_records r JOIN public.user_sessions s ON s.id=r.user_session_id
+                WHERE s.id=:sid AND s.organization_id=:org AND s.user_id=:actor AND r.status!='active'
+                ORDER BY r.id
+            """), scope).all()
+        assert lifecycle == [status for status, _ in facts]
+        return facts
     with case["observer"].connect() as observer:
         return observer.execute(text("""
             SELECT r.status,
@@ -537,7 +744,7 @@ def test_real_refresh_and_cutover_lock_orders(cohort, monkeypatch, first):
                     _execute(cohort, command)
                 assert conflict.value.status_code == 409
                 assert conflict.value.__cause__.orig.sqlstate == "55P03"
-                assert _observed(cohort) == before and _auth_witness(cohort) == []
+                assert _observed(cohort, writer_pids=pids.values()) == before and _auth_witness(cohort, writer_pids=pids.values()) == []
             finally:
                 release.set()
         else:
@@ -547,7 +754,7 @@ def test_real_refresh_and_cutover_lock_orders(cohort, monkeypatch, first):
                 refresh_result = workers.submit(refresh_owner)
                 assert refresh_started.wait(5)
                 _blocked(observer, pids["cutover"], pids["refresh"])
-                assert _observed(cohort) == before and _auth_witness(cohort) == []
+                assert _observed(cohort, writer_pids=pids.values()) == before and _auth_witness(cohort, writer_pids=pids.values()) == []
             finally:
                 release.set()
             if first == "cutover-rollback":
@@ -557,7 +764,7 @@ def test_real_refresh_and_cutover_lock_orders(cohort, monkeypatch, first):
             else:
                 assert transition.result(timeout=8).outcome.epoch == 1
         assert refresh_result.result(timeout=8).status_code == 200
-    assert _auth_witness(cohort) == [("rotated", 1)]
+    assert _auth_witness(cohort, writer_pids=pids.values()) == [("rotated", 1)]
     with pytest.raises(HTTPException) as stale_cookie:
         _execute(cohort, command)
     assert stale_cookie.value.status_code == 401
@@ -596,7 +803,7 @@ def test_actual_workbench_close_cutover_orders(cohort, monkeypatch, close_first)
             assert observer.scalar(select(WorkbenchSession.status).where(
                 WorkbenchSession.id == cohort["workbench_id"],
             )) == "active"
-            assert _observed(cohort) == before
+            assert _observed(cohort, writer_pids=pids.values()) == before
         finally:
             release.set()
         assert transition.result(timeout=8).outcome.epoch == 1
@@ -653,6 +860,16 @@ def test_grant_insertion_waits_on_actual_user_fence(cohort, monkeypatch):
             writer_ready.set()
             db.add(UserRole(id=grant_id, user_id=cohort["actor_id"], role_id=role_id))
 
+    def visible_grant(observer):
+        if cohort["app"].url.username != "rt_a3_app":
+            return observer.scalar(select(UserRole.id).where(UserRole.id == grant_id))
+        with _committed_witness(cohort, writer_pids=pids.values()) as witness:
+            return witness.execute(text("""
+                SELECT g.id FROM public.user_roles g JOIN public.users u ON u.id=g.user_id
+                WHERE g.id=:grant AND g.role_id=:role AND u.id=:actor AND u.organization_id=:org
+            """), {"grant": grant_id, "role": role_id, "actor": cohort["actor_id"],
+                   "org": cohort["organization_id"]}).scalar_one_or_none()
+
     with ThreadPoolExecutor(max_workers=2) as workers, cohort["observer"].connect() as observer:
         transition = workers.submit(_execute, cohort, command)
         try:
@@ -660,12 +877,12 @@ def test_grant_insertion_waits_on_actual_user_fence(cohort, monkeypatch):
             pending = workers.submit(insert_grant)
             assert writer_ready.wait(5)
             _blocked(observer, pids["cutover"], pids["grant"])
-            assert observer.scalar(select(UserRole.id).where(UserRole.id == grant_id)) is None
+            assert visible_grant(observer) is None
         finally:
             release.set()
         assert transition.result(timeout=8).outcome.epoch == 1
         pending.result(timeout=8)
-        assert observer.scalar(select(UserRole.id).where(UserRole.id == grant_id)) == grant_id
+        assert visible_grant(observer) == grant_id
 
 
 def test_provisioner_first_commits_admission_across_the_project_fence(cohort):
@@ -723,7 +940,7 @@ def test_admission_owner_rechecks_after_cutover_project_fence(cohort, monkeypatc
             pending = workers.submit(provision)
             assert provision_started.wait(5)
             _blocked(observer, pids["cutover"], pids["provisioner"])
-            assert _observed(cohort) == before
+            assert _observed(cohort, writer_pids=pids.values()) == before
         finally:
             release.set()
         if rollback:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import threading
 import uuid
 from pathlib import Path
@@ -439,6 +440,128 @@ def _table_signature(connection, table_name: str) -> dict:
     }
 
 
+def _historical_schema_owner(connection, schema):
+    return connection.execute(text("""
+        SELECT nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+        FROM pg_namespace WHERE nspname = :schema
+    """), {"schema": schema}).scalar_one_or_none()
+
+
+def _use_historical_schema(connection, schema):
+    assert re.fullmatch(r"s13_pr004_[0-9a-f]{32}", schema)
+    assert _historical_schema_owner(connection, schema) is True
+    connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+    assert connection.execute(text(
+        "SELECT current_schemas(false), pg_my_temp_schema() = 0"
+    )).one() == ([schema], True)
+
+
+def _historical_foreign_keys(connection, schema):
+    return connection.execute(text("""
+        SELECT src_ns.nspname AS source_schema, src.relname AS source_table, fk.conname AS name,
+               dst_ns.nspname AS target_schema, dst.relname AS target_table,
+               pg_get_constraintdef(fk.oid) AS definition, fk.convalidated AS validated
+        FROM pg_constraint AS fk
+        JOIN pg_class AS src ON src.oid = fk.conrelid
+        JOIN pg_namespace AS src_ns ON src_ns.oid = src.relnamespace
+        JOIN pg_class AS dst ON dst.oid = fk.confrelid
+        JOIN pg_namespace AS dst_ns ON dst_ns.oid = dst.relnamespace
+        WHERE fk.contype = 'f' AND :schema IN (src_ns.nspname, dst_ns.nspname)
+    """), {"schema": schema}).mappings().all()
+
+
+def _isolate_price_work_successors(connection, operations, schema, later_tables, parity_tables):
+    successor_tables = (
+        "project_price_work_confirmation_withdrawals",
+        "project_price_work_confirmation_pairs",
+        "project_price_work_confirmation_lines",
+        "project_price_work_confirmations",
+        "project_price_work_source_retirements",
+        "project_price_work_selections",
+        "project_price_work_source_inputs",
+        "project_price_work_source_revisions",
+        "price_work_business_command_receipts",
+    )
+    receipt_table = "price_work_business_command_receipts"
+    reciprocal = {
+        "rt_a3_fk_receipt_source_revision": (
+            "project_price_work_source_revisions", "result_source_revision_id", "id",
+        ),
+        "rt_a3_fk_receipt_selection": (
+            "project_price_work_selections", "result_selection_id", "id",
+        ),
+        "rt_a3_fk_receipt_retired_source_revision": (
+            "project_price_work_source_retirements", "result_retired_source_revision_id", "source_revision_id",
+        ),
+        "rt_a3_fk_receipt_confirmation": (
+            "project_price_work_confirmations", "result_confirmation_id", "id",
+        ),
+        "rt_a3_fk_receipt_withdrawn_confirmation": (
+            "project_price_work_confirmation_withdrawals", "result_withdrawn_confirmation_id", "confirmation_id",
+        ),
+    }
+    isolated_edges = {
+        (receipt_table, name): (
+            target,
+            f"FOREIGN KEY (organization_id, project_id, {result_column}, id) REFERENCES "
+            f"{target}(organization_id, project_id, {target_column}, receipt_id) "
+            "ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED",
+        )
+        for name, (target, result_column, target_column) in reciprocal.items()
+    }
+    journal = "project_case_policy_journal"
+    isolated_edges.update({
+        (source, name): (
+            journal,
+            "FOREIGN KEY (organization_id, project_id, invocation_epoch) REFERENCES "
+            "project_case_policy_journal(organization_id, project_id, epoch) ON DELETE RESTRICT",
+        )
+        for source, name in (
+            ("asset_review_command_receipts", "rt_a3_fk_ar_epoch"),
+            ("asset_workbench_command_receipts", "rt_a3_fk_aw_epoch"),
+        )
+    })
+    owned_tables = set(connection.execute(text("""
+        SELECT relname FROM pg_class
+        WHERE relnamespace = to_regnamespace(:schema) AND relkind = 'r' AND NOT relispartition
+          AND relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+    """), {"schema": schema}).scalars())
+    assert set(successor_tables + later_tables) | parity_tables <= owned_tables
+    for table in (*successor_tables, journal, "asset_review_command_receipts", "asset_workbench_command_receipts"):
+        assert not connection.execute(text(f'SELECT 1 FROM "{schema}"."{table}" LIMIT 1')).first(), table
+
+    foreign_keys = _historical_foreign_keys(connection, schema)
+    assert all(fk["source_schema"] == fk["target_schema"] == schema for fk in foreign_keys)
+    assert {
+        (fk["source_table"], fk["name"]): (fk["target_table"], fk["definition"])
+        for fk in foreign_keys
+        if (fk["source_table"], fk["name"]) in isolated_edges and fk["validated"]
+    } == isolated_edges
+    predecessor_cycles = {
+        ("project_case_policy", "fk_rt_policy_current_journal"),
+        ("price_work_command_receipts", "fk_rt_receipt_journal"),
+        ("project_asset_workbench_confirmations", "fk_aw_confirmation_reversal"),
+    }
+    order = {table: index for index, table in enumerate(successor_tables + later_tables)}
+    removed_edges = isolated_edges.keys() | predecessor_cycles
+    for fk in foreign_keys:
+        source, target = fk["source_table"], fk["target_table"]
+        if target in order and source != target and (source, fk["name"]) not in removed_edges:
+            assert source in order and order[source] < order[target], fk
+
+    for table, name in isolated_edges:
+        operations.drop_constraint(name, table, schema=schema, type_="foreignkey")
+    for table in successor_tables:
+        operations.drop_table(table, schema=schema)
+
+    assert set(successor_tables).isdisjoint(inspect(connection).get_table_names(schema=schema))
+    assert not any(
+        fk["source_table"] in successor_tables or fk["target_table"] in successor_tables
+        or (fk["source_table"], fk["name"]) in isolated_edges
+        for fk in _historical_foreign_keys(connection, schema)
+    )
+
+
 def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
     engine = _postgres_engine_or_skip()
     schema = f"s13_pr004_{uuid.uuid4().hex}"
@@ -544,10 +667,12 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
         "document_revisions",
         "document_records",
     )
+    created_schema = False
     try:
         with engine.begin() as connection:
             connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-            connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            created_schema = True
+            _use_historical_schema(connection, schema)
             Base.metadata.create_all(connection)
             operations = Operations(MigrationContext.configure(connection))
             inspector = inspect(connection)
@@ -565,29 +690,29 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
                 ("price_work_command_receipts", "fk_rt_receipt_journal", "project_case_policy_journal"),
                 ("price_work_command_receipts", "fk_rt_receipt_admission", "project_case_cutover_admissions"),
             }
+            _isolate_price_work_successors(connection, operations, schema, later_tables, parity_tables)
             # Break both cycles so the journal can be dropped before its referenced tables.
             operations.drop_constraint(
-                "fk_rt_policy_current_journal", "project_case_policy", type_="foreignkey"
+                "fk_rt_policy_current_journal", "project_case_policy", schema=schema, type_="foreignkey"
             )
             operations.drop_constraint(
-                "fk_rt_receipt_journal", "price_work_command_receipts", type_="foreignkey"
+                "fk_rt_receipt_journal", "price_work_command_receipts", schema=schema, type_="foreignkey"
             )
             operations.drop_constraint(
-                "fk_aw_confirmation_reversal", "project_asset_workbench_confirmations", type_="foreignkey"
+                "fk_aw_confirmation_reversal", "project_asset_workbench_confirmations", schema=schema, type_="foreignkey"
             )
             for table_name in later_tables:
-                table = Base.metadata.tables.get(table_name)
-                if table is not None:
-                    table.drop(connection, checkfirst=True)
+                operations.drop_table(table_name, schema=schema)
             assert set(later_tables).isdisjoint(inspect(connection).get_table_names())
             # This historical migration owns the Customer unique target; the
             # later G1.1A Project FK is outside its schema slice.
             operations.drop_constraint(
-                "fk_project_customer_tenant", "projects", type_="foreignkey"
+                "fk_project_customer_tenant", "projects", schema=schema, type_="foreignkey"
             )
             operations.drop_constraint(
                 "uq_mapping_usage_generation_id",
                 "column_mapping_profile_usages",
+                schema=schema,
                 type_="unique",
             )
             migration.op = operations
@@ -612,7 +737,7 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
 
         for _cycle in range(2):
             with engine.begin() as connection:
-                connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                _use_historical_schema(connection, schema)
                 operations = Operations(MigrationContext.configure(connection))
                 migration.op = operations
                 migration.upgrade()
@@ -636,7 +761,7 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
                 assert owned_parent_constraints.isdisjoint(remaining_constraint_names)
 
         with engine.begin() as connection:
-            connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            _use_historical_schema(connection, schema)
             operations = Operations(MigrationContext.configure(connection))
             migration.op = operations
             migration.upgrade()
@@ -645,6 +770,12 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
                 for table_name in parity_tables
             } == reference
     finally:
-        with engine.begin() as connection:
-            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        engine.dispose()
+        try:
+            if created_schema:
+                with engine.begin() as connection:
+                    assert _historical_schema_owner(connection, schema) in (None, True)
+                    assert all(fk["source_schema"] == fk["target_schema"] == schema
+                               for fk in _historical_foreign_keys(connection, schema))
+                    connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        finally:
+            engine.dispose()
