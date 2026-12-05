@@ -65,7 +65,7 @@ Risk tier: `Low | Medium | High/Product/Security`
 
 Required review count / type: `<...>`
 
-- [ ] All required independent reviews exist.
+- [ ] All required independent reviews exist, with substantive native finals, exact session/candidate identity and evidence integrity verified after the PO monitoring handoff.
 - [ ] Required reviewers inspected the same exact frozen HEAD.
 - [ ] Reviewer packets named base/HEAD, scope, authority and evidence.
 - [ ] Findings were adjudicated as `VALID`, `INVALID`, `DUPLICATE`, `OUT_OF_SCOPE` or `ADVISORY`.
@@ -106,7 +106,7 @@ Conclusion:
 
 A green parent/earlier SHA does not certify this candidate.
 
-After any CI trigger, sanity-check and record exact run/SHA, schedule a condition check and move to other authorized work. Resume on terminal result; IN PROGRESS waits without user noise. Do not repeatedly poll CI manually.
+Apply [PO-owned monitoring and resume](../plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification): record exact CI or native reviewer dispatch identity and pending checkpoint, hand monitoring to PO and end the turn. PO notification triggers verification of actual terminal evidence, not PASS. No default watcher or polling loop.
 
 ## 7. Gate Owner independent review
 

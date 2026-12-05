@@ -209,7 +209,7 @@ Skips are skips, never PASS.
 
 ### Async CI / blocker record
 
-After trigger: sanity-check run/SHA → record exact run/SHA → schedule condition check at a reasonable interval → move to other authorized work → resume gate only on terminal outcome. SUCCESS continues after exact-SHA verification; FAIL classifies the blocker; IN PROGRESS waits without unnecessary user notification. No repeated manual polling or blind rerun.
+Apply [PO-owned monitoring and resume](../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to CI and native reviews: record exact dispatch identity, pending state, evidence/result paths and next action; give PO the monitoring handoff and end the turn. Resume on PO notification and verify actual terminal evidence. No default watcher, polling or blind rerun.
 
 Use `docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md` / CI failure taxonomy:
 

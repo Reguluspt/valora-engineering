@@ -55,7 +55,7 @@ Set APPLIES when scope touches `frontend/**`, React presentation, tokens/theme/s
 `<Baseline mismatch, missing authority, conflicting invariant, scope expansion or prerequisite failure; pre-freeze fetch origin, compare baseline, return BASELINE_DRIFT before reviewer/full CI if changed>`
 
 ## TASK_STATE
-Record at interruption in task evidence, targeting approximately 150–250 tokens; revalidate SHA/CI on resume. Do not include secrets or persist volatile state to durable memory.
+Record at interruption in task evidence, targeting approximately 150–250 tokens; revalidate SHA/CI on resume. For pending CI or native reviews, include exact run/URL/SHA/attempt or session/window/HEAD/tree, evidence/result paths, state, PO monitoring owner and next authorized action under [PO-owned monitoring and resume](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification). Hand off monitoring and end the turn; PO notification triggers verification, not PASS. Do not include secrets or persist volatile state to durable memory.
 
 **SESSION REBASELINE:** On a fresh session or [material checkpoint](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline), check live main, CODEX blob, exact CI, current Issue/PR/gate/task and worktree, conflicts and next authorized action; output `PROJECT AUTHORITY READY: YES/NO` before issuing the contract.
 
