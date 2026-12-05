@@ -446,9 +446,11 @@ required route means STOP with REVIEW_INCOMPLETE and escalate to PM / Gate Owner
 Use [Direct Independent Review](https://github.com/Reguluspt/valora-engineering/issues/221#issuecomment-6710280434)
 for each required reviewer. Provide one whole-candidate assignment with the exact HEAD,
 changed-file/hash evidence, diff and complete relevant frozen source, authority and test evidence.
-Use an inline packet or an indexed immutable snapshot. Preserve original-source integrity using
-appropriate supported workspace protections and before/after evidence. Codex dispatches the
-whole-candidate assignment and obtains each genuine native final assessment independently.
+Use a reference-first indexed immutable snapshot (inline packet if small), with the complete
+relevant source and raw evidence available. Use assigned separate native reviewer workspaces,
+state responsibilities in the handoff and verify source/evidence integrity. Follow
+[PO-owned monitoring and resume](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification)
+for reviewer dispatch, checkpoint and collection of independent native finals.
 
 **Reviewer tool autonomy — PO decision 2026-11-23, reaffirmed 2026-11-24.** Both Reviewer A and
 Reviewer B may choose all available tools that are necessary and authorized for review: repository
@@ -460,9 +462,11 @@ Successful use of an authorized tool is not a review finding. A specific materia
 additional proportionate controls only under an explicit task-specific authority decision. See the
 [PO clarification recorded on #258](https://github.com/Reguluspt/valora-engineering/pull/258#issuecomment-7105810824).
 
-Honor the platform's actual access controls and consent requirements. Use official session-scoped
-or capability-scoped approvals when available and already authorized; do not ask PO to reapprove
-routine actions merely because PM/Codex imposed an extra restriction. If a native prompt genuinely
+Honor the platform's actual access controls and consent requirements. Prefer supported native Auto
+or session/capability-scoped approval within the authorized review scope. Verify the effective
+route with representative routine operations; do not build extra PM-imposed sandboxes or
+permission restrictions. Do not ask PO to reapprove routine actions merely because PM/Codex
+imposed an extra restriction. If a native prompt genuinely
 requires user approval, surface it accurately; if needed, ask for one supported scoped approval
 rather than a series of redundant project-level approvals. Never bypass mandatory consent,
 weaken platform protections, silently broaden access or modify global reviewer settings. Protect
@@ -483,8 +487,10 @@ for Gate Owner clarification rather than reconstructing or inventing it.
 
 Every contract declares risk, baseline branch/SHA and exact CI, authority, allowed/forbidden scope,
 acceptance, tests and stop conditions. Keep a compact TASK_STATE with verified SHA, completed checks,
-blocker and next action when pausing. On resume, fetch and revalidate HEAD and CI; stale state is
-not authority.
+blocker and next action when pausing. For pending CI or reviewers, hand monitoring to PO and end
+the turn after the dispatch checkpoint. On PO notification, fetch and revalidate HEAD and actual
+terminal evidence under the [operating protocol](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification);
+stale state and completion notifications are not authority or PASS.
 
 For a task touching `frontend/**`, React presentation, design tokens, theme, shared UI components, feature components, screens/pages, a React/native adapter or a browser-side native bridge adapter, the contract MUST name and Codex MUST read the [Frontend Architecture Rule](docs/architecture/VALORA_FRONTEND_ARCHITECTURE_RULE.md). This is task-scoped authority; unrelated backend, worker, DB/migration, server-deployment and unrelated docs-only tasks do not require it. Preserve Reference-first V2 context and select only applicable frontend PR checklist checks.
 
