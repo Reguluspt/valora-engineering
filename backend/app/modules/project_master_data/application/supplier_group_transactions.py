@@ -4,12 +4,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import _open_guarded_case_session
 from app.modules.project_master_data.application.case_cutover_authority import CutoverIdentity, authorize, read_session
-from app.modules.project_master_data.application.case_policy import lock_case_project
 from app.modules.project_master_data.application.price_work_authority import declare_inputs, lock_inputs, read_authority, unavailable
 from app.modules.project_master_data.application.price_work_transactions import (
     _PriceWorkLedger, _key, _project_graph, _protected_state, _values,
@@ -18,7 +18,7 @@ from app.modules.project_master_data.application.supplier_group_authority import
     GroupPriceProof, GroupState, SupplierCatalog, authorize_origins, group_state, group_token, price_proof,
     require_admission, scoped_rows, supplier_catalog,
 )
-from app.modules.project_master_data.models import AuditEvent
+from app.modules.project_master_data.models import AuditEvent, Project
 from app.modules.project_master_data.supplier_group_models import GROUP_FACTS, SupplierGroupAdmission, SupplierGroupCommandReceipt
 from app.modules.project_master_data.supplier_group_schemas import NAMESPACE, GroupTrioToken
 
@@ -68,7 +68,13 @@ def _group_rows(db, scope):
 
 def _lock_projects(db, organization_id, projects):
     for project in projects:
-        if lock_case_project(db, organization_id=organization_id, project_id=project) is None:
+        statement = (
+            select(Project)
+            .where(Project.organization_id == organization_id, Project.id == project)
+            .with_for_update(of=Project, nowait=True)
+            .execution_options(populate_existing=True)
+        )
+        if db.scalar(statement) is None:
             unavailable("price_work_project_unavailable", 404)
 
 

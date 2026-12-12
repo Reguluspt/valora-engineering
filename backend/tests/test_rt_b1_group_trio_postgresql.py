@@ -502,6 +502,25 @@ def test_ordinary_roles_cannot_rewrite_group_history(admitted):
     assert UUID(outcome["receipt_id"]) == UUID(_read(case, command)["result"]["receipt_id"])
 
 
+@pytest.mark.parametrize("held_project", ["target", "origin"])
+def test_project_graph_locks_use_nowait(admitted, held_project):
+    case = admitted
+    held = case if held_project == "target" else case["origin"][0]
+    command = _partition(case)
+    before = _facts(case)
+    with Session(case["app"]) as holder, holder.begin():
+        assert lock_case_project(holder, organization_id=held["organization_id"], project_id=held["project_id"])
+        with pytest.raises(HTTPException) as failure:
+            _execute(case, command)
+        assert failure.value.status_code == 409
+        assert failure.value.detail == {"error_code": "supplier_group_write_conflict"}
+        rejected = failure.value.__context__
+        assert isinstance(rejected, DBAPIError) and rejected.orig.sqlstate == "55P03"
+        assert "FOR UPDATE OF PROJECTS NOWAIT" in rejected.statement.upper()
+    assert _facts(case) == before
+    assert _execute(case, command)["revision_no"] == 1
+
+
 def _handle_supplier(case, writer, operation, after_commit):
     with Session(case["migrator"], expire_on_commit=False) as fixture:
         actor = fixture.get(User, case["actor_id"])
