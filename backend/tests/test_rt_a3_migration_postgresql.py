@@ -20,6 +20,7 @@ from app.modules.project_master_data.price_work_models import (
     PriceWorkSourceRevision,
 )
 from tests.test_rt_a2_cutover_postgresql import _a3_guard, _verify_a3_connection, roles as _roles
+from tests.rt_b1_pg_lanes import A3, B1, lane
 
 roles = _roles
 
@@ -61,7 +62,7 @@ def test_successor_ordinary_price_work_tables_remain_append_only(roles):
     statements = ("UPDATE public.project_price_work_source_revisions SET source_version=2 WHERE false",
                   "DELETE FROM public.project_price_work_source_revisions WHERE false",
                   "TRUNCATE public.project_price_work_source_revisions")
-    if app.url.username == "rt_a3_app":
+    if app.url.username in {"rt_a3_app", "rt_b1_app"}:
         for statement in statements:
             with pytest.raises(DBAPIError) as denied, app.begin() as conn:
                 conn.execute(text(statement))
@@ -83,9 +84,20 @@ _HISTORY_INDEX_DDL = (
 
 
 @pytest.fixture(scope="module")
-def migration_scripts():
+def migration_scripts(tmp_path_factory):
     config = Config()
-    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    source = Path(__file__).resolve().parents[1] / "alembic"
+    config.set_main_option("script_location", str(source))
+    if lane() is not None:
+        assert lane() == "a3"
+        original = ScriptDirectory.from_config(config)
+        assert original.get_heads() == [B1] and original.get_revision(B1).down_revision == A3
+        prefix = tmp_path_factory.mktemp("rt-a3-alembic")
+        scripts = [Path(step.path) for step in original.iterate_revisions(A3, "base")]
+        assert len(scripts) == 65
+        for script in scripts:
+            (prefix / script.name).write_bytes(script.read_bytes())
+        config.set_main_option("version_locations", str(prefix))
     scripts = ScriptDirectory.from_config(config)
     revision = scripts.get_revision(_SUCCESSOR)
     assert scripts.get_heads() == [_SUCCESSOR] and revision.down_revision == _PARENT

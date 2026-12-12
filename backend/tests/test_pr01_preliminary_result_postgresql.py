@@ -1,6 +1,8 @@
 """PostgreSQL-only concurrency and lock-order proof for PR-01 preliminary result generation."""
 from __future__ import annotations
 
+from copy import deepcopy
+from datetime import datetime, timedelta
 import os
 import threading
 import uuid
@@ -8,7 +10,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 from openpyxl import Workbook
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,6 +37,9 @@ from app.modules.project_master_data.application.preliminary_result_service impo
     generate_preliminary_result_artifact,
 )
 import app.modules.project_master_data.application.preliminary_result_service as result_service
+from app.modules.project_master_data.application.preliminary_result_currentness import (
+    CurrentResultCorruption, select_current_result,
+)
 from app.modules.project_master_data.models import (
     AuditEvent,
     Customer,
@@ -385,6 +390,181 @@ def _seed(setup: Session, *, suffix: str):
         "expected_artifact_id": expected_artifact_id,
         "fake_storage": fake_storage,
     }
+
+
+@pytest.mark.parametrize("write_zone,read_zone", [("Asia/Bangkok", "UTC"), ("UTC", "Asia/Bangkok")])
+@pytest.mark.parametrize("switch_at_t2", [False, True], ids=["retained-currentness", "t2-switch-after-object-io"])
+def test_postgresql_lineage_survives_session_timezone_changes(monkeypatch, write_zone, read_zone, switch_at_t2):
+    engine = _postgres_engine_or_skip()
+    zone = read_zone if switch_at_t2 else write_zone
+    phases = []
+
+    @event.listens_for(engine, "checkout")
+    def zone_on_checkout(connection, *_):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('TimeZone', %s, false)", (zone,))
+        connection.commit()
+
+    def fingerprint(db, ids):
+        return db.execute(text("""SELECT r.id, r.version, r.lineage_manifest, r.content_checksum_sha256,
+                                    r.source_snapshot_sha256, r.request_digest_sha256, a.id, a.payload
+            FROM preliminary_result_artifacts r JOIN audit_events a ON a.organization_id=r.organization_id
+                AND a.entity_id=r.id AND a.event_name='PreliminaryResultArtifactGenerated'
+            WHERE r.organization_id=:org_id AND r.project_id=:project_id ORDER BY r.version"""), ids).all()
+
+    try:
+        with Session(engine, expire_on_commit=False) as owner:
+            ids = _seed(owner, suffix="pm-b1-14")
+            assert owner.scalar(text("SHOW TimeZone")) == zone
+            initial_pid = owner.scalar(text("SELECT pg_backend_pid()"))
+            initial_zone = zone
+            set_object_storage_override(ids["fake_storage"])
+            build = result_service._t1_build_and_put_object
+            insert = result_service._t2_insert_artifact
+
+            def capture_after_io(ctx, storage):
+                nonlocal zone
+                output = build(ctx, storage)
+                phases.append(datetime.fromisoformat(ctx.lineage_manifest["analysis_snapshot"]["finalized_at"]))
+                assert not owner.in_transaction()
+                if switch_at_t2:
+                    zone = write_zone
+                    engine.dispose()
+                return output
+
+            def observe_t2(db, **kwargs):
+                assert db.scalar(text("SHOW TimeZone")) == write_zone
+                if switch_at_t2:
+                    assert db.scalar(text("SELECT pg_backend_pid()")) != initial_pid
+                return insert(db, **kwargs)
+
+            monkeypatch.setattr(result_service, "_t1_build_and_put_object", capture_after_io)
+            monkeypatch.setattr(result_service, "_t2_insert_artifact", observe_t2)
+            artifact = generate_preliminary_result_artifact(
+                owner, actor=owner.get(User, ids["actor_id"]), org_id=ids["org_id"], project_id=ids["project_id"],
+                preliminary_analysis_snapshot_id=ids["snapshot_id"], expected_project_version=ids["project_version"],
+                idempotency_key="pg-preliminary-result-key", confirmed=True,
+            )
+            assert artifact.id == ids["expected_artifact_id"]
+            timestamp = datetime.fromisoformat(artifact.lineage_manifest["analysis_snapshot"]["finalized_at"])
+            assert phases == [timestamp]
+            assert timestamp.utcoffset() == timedelta(hours=7 if write_zone == "Asia/Bangkok" else 0)
+            if switch_at_t2:
+                assert phases[0].utcoffset() == timedelta(hours=7 if initial_zone == "Asia/Bangkok" else 0)
+            assert ids["fake_storage"].head(artifact.storage_object_key).size == artifact.file_size_bytes
+            before = fingerprint(owner, ids)
+            assert len(before) == 1
+        zone = read_zone
+        engine.dispose()
+        with Session(engine) as witness:
+            assert witness.scalar(text("SHOW TimeZone")) == read_zone
+            analysis = witness.get(PreliminaryAnalysisSnapshot, ids["snapshot_id"])
+            retained = select_current_result(witness, org_id=ids["org_id"], project_id=ids["project_id"], current_analysis=analysis)
+            assert retained.id == artifact.id and retained.lineage_manifest == artifact.lineage_manifest
+            assert fingerprint(witness, ids) == before
+            if not switch_at_t2:
+                _assert_lineage_tampering_rejected(witness, ids, analysis, retained)
+                assert fingerprint(witness, ids) == before
+    finally:
+        set_object_storage_override(None)
+        engine.dispose()
+
+
+def _assert_lineage_tampering_rejected(db, ids, analysis, retained):
+    original = retained.lineage_manifest
+    timestamp = datetime.fromisoformat(original["analysis_snapshot"]["finalized_at"])
+    changed_at = (timestamp + timedelta(microseconds=1)).isoformat()
+    for block, field, replacement in [
+        ("analysis_snapshot", "finalized_at", changed_at),
+        ("analysis_snapshot", "finalized_at", timestamp.replace(tzinfo=None).isoformat()),
+        ("analysis_snapshot", "finalized_at", "invalid"),
+        ("analysis_snapshot", "finalized_at", timestamp.strftime("%Y-%m-%dT%H:%M:%S.%f") + "1+00:00"),
+        ("analysis_snapshot", "finalized_at", None),
+        ("analysis_snapshot", "version", True),
+        ("analysis_snapshot", "canonical_digest_sha256", "0" * 64),
+        ("source_workbook", "checksum_sha256", "0" * 64),
+        ("mapping", "decision_digest_sha256", "0" * 64),
+        ("output_layout", "extra", 1),
+        (None, "project_id", str(uuid.uuid4())),
+    ]:
+        candidate = deepcopy(original)
+        section = candidate if block is None else candidate[block]
+        if replacement is None:
+            section.pop(field)
+        else:
+            section[field] = replacement
+        rollback = db.begin_nested()
+        try:
+            retained.lineage_manifest = candidate
+            db.flush()
+            with pytest.raises(CurrentResultCorruption):
+                select_current_result(db, org_id=ids["org_id"], project_id=ids["project_id"], current_analysis=analysis)
+        finally:
+            rollback.rollback()
+    assert retained.lineage_manifest == original
+
+
+def test_lineage_comparator_rejects_invalid_identical_values_and_keeps_exact_sqlite_naive_match():
+    match = result_service._lineage_manifests_match
+    aware = "2026-08-18T10:00:00.123456+07:00"
+    manifest = {"analysis_snapshot": {"finalized_at": aware, "version": 1}, "layout": {"version": 1}}
+    copy = deepcopy(manifest)
+    copy["analysis_snapshot"]["finalized_at"] = "2026-08-18T03:00:00.123456Z"
+    assert match(manifest, copy)
+    assert manifest["analysis_snapshot"]["finalized_at"] == aware
+    assert copy["analysis_snapshot"]["finalized_at"].endswith("Z")
+    for malformed in (None, 0, "invalid", "2026-02-30T10:00:00+07:00", "2026-08-18T10:00:00+00:60",
+                      "2026-08-18T10:00:00.1234567+07:00", "2026-08-18T10:00:00.123456+00:00:00.000001"):
+        copy["analysis_snapshot"]["finalized_at"] = malformed
+        assert not match(copy, copy, allow_naive=True)
+    for missing in ({}, {"analysis_snapshot": None}, {"analysis_snapshot": {}}):
+        assert not match(missing, missing, allow_naive=True)
+    copy["analysis_snapshot"]["finalized_at"] = "2026-08-18T10:00:00.123456"
+    assert not match(copy, copy)
+    assert match(copy, copy, allow_naive=True)
+    assert not match(copy, manifest, allow_naive=True)
+    naive_alternate = deepcopy(copy)
+    copy["analysis_snapshot"]["finalized_at"] = "2026-08-18T10:00:00.120000"
+    naive_alternate["analysis_snapshot"]["finalized_at"] = "2026-08-18T10:00:00.12"
+    assert not match(copy, naive_alternate, allow_naive=True)
+    naive_alternate["analysis_snapshot"]["finalized_at"] = copy["analysis_snapshot"]["finalized_at"]
+    naive_alternate["analysis_snapshot"]["version"] = True
+    assert not match(copy, naive_alternate, allow_naive=True)
+
+
+def test_postgresql_generation_refuses_one_microsecond_drift_after_object_io(monkeypatch):
+    engine = _postgres_engine_or_skip()
+    try:
+        with Session(engine, expire_on_commit=False) as owner:
+            ids = _seed(owner, suffix="pm-b1-14-instant-drift")
+            storage = ids["fake_storage"]
+            set_object_storage_override(storage)
+            build = result_service._t1_build_and_put_object
+            observed = []
+
+            def drift_after_object_io(ctx, backend):
+                output = build(ctx, backend)
+                observed.append(ctx.storage_key)
+                assert storage.head(ctx.storage_key) is not None
+                with engine.begin() as other:
+                    assert other.execute(text("UPDATE preliminary_analysis_snapshots SET "
+                        "finalized_at=finalized_at + interval '1 microsecond' WHERE id=:snapshot_id"), ids).rowcount == 1
+                return output
+
+            monkeypatch.setattr(result_service, "_t1_build_and_put_object", drift_after_object_io)
+            with pytest.raises(HTTPException) as failure:
+                generate_preliminary_result_artifact(owner, actor=owner.get(User, ids["actor_id"]), org_id=ids["org_id"],
+                    project_id=ids["project_id"], preliminary_analysis_snapshot_id=ids["snapshot_id"],
+                    expected_project_version=ids["project_version"], idempotency_key="pg-preliminary-result-key", confirmed=True)
+            assert failure.value.detail["error_code"] == "preliminary_result_lineage_changed"
+            assert len(observed) == 1 and storage.head(observed[0]) is None
+        with engine.connect() as witness:
+            assert witness.scalar(text("SELECT count(*) FROM preliminary_result_artifacts WHERE project_id=:project_id"), ids) == 0
+            assert witness.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:org_id "
+                                       "AND event_name='PreliminaryResultArtifactGenerated'"), ids) == 0
+    finally:
+        set_object_storage_override(None)
+        engine.dispose()
 
 
 def _run_pair(SessionLocal, *, work: list[tuple]):

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from http.cookies import SimpleCookie
 from threading import Event
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from app.modules.project_master_data.application import price_work_commands as c
 from app.modules.project_master_data.application import price_work_history as history
 from app.modules.project_master_data.application import price_work_recovery as recovery
 from app.modules.project_master_data.application import price_work_transactions as transactions
+from app.modules.project_master_data.application.price_work_authority import valid_price_work_receipt
 from app.modules.project_master_data.models import (
     AuditEvent, Currency, InlineEditDraft, OrganizationProfile, Project, ProjectAssetLine, ReferenceStatus, Role,
     Unit, User, UserRole, UserSession, WorkbenchSession,
@@ -41,6 +43,69 @@ from tests import test_rt_a3_owner_recovery_postgresql as stage_o
 from tests.test_rt_a2_cutover_postgresql import roles as _roles
 
 roles = _roles
+
+
+@pytest.mark.parametrize("write_zone,read_zone", [("UTC", "Asia/Bangkok"), ("Asia/Bangkok", "UTC")])
+def test_b1_price_work_receipt_round_trips_across_timezones(admitted_pair, write_zone, read_zone):
+    case, _ = admitted_pair
+    zone = write_zone
+
+    def configure(connection, *_):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('TimeZone', %s, false)", (zone,))
+        connection.commit()
+
+    engine = case["app"]
+    engine.dispose()
+    event.listen(engine, "checkout", configure)
+    try:
+        with engine.connect() as writer:
+            assert writer.exec_driver_sql("SHOW TimeZone").scalar_one() == write_zone
+        command, revision = _local(case)
+        assert _prepare(case).status != "BLOCKED"
+        query = OwnerHistoryRequest(namespace="price-work", command_id=command.command_id, expected_epoch=1,
+                                    contract_version=command.contract_version)
+        recorded = history.read_command_history(case["request"], case["project_id"], query)["result"]
+        assert recorded["result_id"] == revision and recorded["committed_at"].endswith("+00:00")
+        before = _case_lineage_and_receipts(case)
+        assert _receipt_count(case, command) == 1
+        zone = read_zone
+        engine.dispose()
+        with engine.connect() as reader:
+            assert reader.exec_driver_sql("SHOW TimeZone").scalar_one() == read_zone
+        assert history.read_command_history(case["request"], case["project_id"], query)["result"] == recorded
+        assert commands.register_price_work_source(case["request"], case["project_id"], command) == recorded | {"replayed": True}
+        assert _case_lineage_and_receipts(case) == before
+        assert _receipt_count(case, command) == 1
+        with Session(engine) as witness:
+            row = witness.get(PriceWorkBusinessCommandReceipt, UUID(recorded["receipt_id"]))
+            audit = witness.get(AuditEvent, row.audit_id)
+            properties = {column.name: getattr(row, column.name) for column in row.__table__.columns}
+            assert valid_price_work_receipt(row, audit)
+            for bad_timestamp in (row.created_at.replace(tzinfo=None), row.created_at.isoformat(), None):
+                assert not valid_price_work_receipt(SimpleNamespace(**(properties | {"created_at": bad_timestamp})), audit)
+        with case["migrator"].begin() as witness:
+            witness.execute(text("UPDATE public.price_work_business_command_receipts "
+                                 "SET created_at=created_at + interval '1 second' WHERE id=:receipt"),
+                            {"receipt": recorded["receipt_id"]})
+        with pytest.raises(HTTPException) as fault:
+            history.read_command_history(case["request"], case["project_id"], query)
+        assert fault.value.detail == {"error_code": "price_work_receipt_integrity"}
+    finally:
+        event.remove(engine, "checkout", configure)
+        engine.dispose()
+
+
+def _case_lineage_and_receipts(case):
+    tables = ("preliminary_result_artifacts", "project_asset_review_seals", "price_work_business_command_receipts",
+              "project_price_work_source_revisions", "asset_workbench_command_receipts")
+    params = {"org": case["organization_id"], "project": case["project_id"]}
+    with a2._committed_witness(case) as witness:
+        historics = {table: witness.execute(text(f"SELECT * FROM public.{table} "
+            "WHERE organization_id=:org AND project_id=:project ORDER BY id"), params).all() for table in tables}
+        historics["audit_events"] = witness.execute(text("SELECT * FROM public.audit_events "
+            "WHERE organization_id=:org AND entity_id=:project ORDER BY id"), params).all()
+    return historics
 
 
 def _vnd_currency_id(db):
@@ -292,7 +357,7 @@ def large_case(roles, monkeypatch):
     return case
 
 
-def test_working_confirmation_covers_exact_150_line_set(large_case):
+def test_working_confirmation_covers_exact_150_line_set(large_case, monkeypatch):
     case = large_case
     source, revision = _local(case)
     selections = {line.line_id: _selection(case, line.line_id, source.source_id, revision)
@@ -319,6 +384,12 @@ def test_working_confirmation_covers_exact_150_line_set(large_case):
                "confirmation": confirmed["result_id"]}).all()
     assert len(exact) == 150
     assert {line: str(selection) for line, price, selection in exact if price == 125} == selections
+    from tests.rt_b1_pg_lanes import lane
+
+    if lane() == "candidate":
+        from tests.test_rt_b1_group_trio_postgresql import prove_large_group_partition
+
+        prove_large_group_partition(case, confirmed, monkeypatch)
 
 
 

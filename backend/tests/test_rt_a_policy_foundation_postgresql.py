@@ -60,7 +60,7 @@ client = _client
 @pytest.fixture
 def principal(request, monkeypatch):
     lane, _ = _rt_a_database_lane(engine)
-    if lane != "a3":
+    if lane not in {"a3", "candidate"}:
         return request.getfixturevalue("_legacy_principal")
 
     # The Issue217 fixture retains its own local endpoint pin. Seed its same

@@ -91,7 +91,7 @@ def read_session(db: Session, request: Request, *, exact: UserSession | CutoverI
 def authorize(db: Session, request: Request, project_id: UUID, *,
               workbench_id: UUID | None, required: frozenset[str],
               exact: UserSession | CutoverIdentity | None = None, lock: bool = False,
-              mutation: bool = False) -> CutoverIdentity:
+              mutation: bool = False, lock_organization_exclusive: bool = False) -> CutoverIdentity:
     # After Project, keep the exact A29 order. User FOR UPDATE fences grant inserts.
     session = read_session(db, request, exact=exact, lock=lock)
     org_id, actor_id = session.organization_id, session.user_id
@@ -108,7 +108,7 @@ def authorize(db: Session, request: Request, project_id: UUID, *,
         if workbench is None or workbench.status != WorkbenchSessionStatus.ACTIVE:
             raise CutoverError(404, "cutover_workbench_unavailable")
     org = db.scalar(_fresh(select(OrganizationProfile).where(OrganizationProfile.id == org_id),
-                           OrganizationProfile, lock=lock))
+                           OrganizationProfile, lock=lock, shared=not lock_organization_exclusive))
     user = db.scalar(_fresh(
         select(User).where(User.id == actor_id, User.organization_id == org_id),
         User, lock=lock, shared=False,
