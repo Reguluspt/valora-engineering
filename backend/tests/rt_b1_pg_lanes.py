@@ -40,6 +40,15 @@ def lane():
     return value
 
 
+def _local_endpoint_port(registry, trusted_host, trusted_port):
+    port = registry["port"]
+    assert type(port) is int and 45419 <= port <= 45429
+    assert port == trusted_port == registry["server_port"]
+    assert registry["host"] == registry["server_address"] == trusted_host == "127.0.0.1"
+    assert registry["system_identifier"] == "7718337403190853616"
+    return port
+
+
 @lru_cache(maxsize=1)
 def _bindings():
     if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -52,14 +61,14 @@ def _bindings():
 
     root = Path(os.environ["LOCALAPPDATA"]).resolve() / "VALORA_252_RT_B1_GROUP_TRIO"
     assert SOURCE == root / "worktree"
-    from b1_resources import ROOT, control_id, verify_listener
+    from b1_resources import HOST, PORT, ROOT, control_id, verify_listener
 
     assert ROOT == root
     registry = json.loads((root / "run" / "b1-live-bindings.json").read_text(encoding="utf-8"))
+    port = _local_endpoint_port(registry, HOST, PORT)
     assert registry["pid"] == verify_listener()
-    assert registry["system_identifier"] == "7718337403190853616"
     control_id()
-    return registry, 55419
+    return registry, port
 
 
 def _passwords():
