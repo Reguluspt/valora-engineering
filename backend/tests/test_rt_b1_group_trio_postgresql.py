@@ -286,16 +286,41 @@ def test_unselected_optional_source_preserves_group_semantics(admitted):
     assert _read(case, command)["result"]["grouping_sha256"] == result["grouping_sha256"]
 
 
-@pytest.mark.parametrize("field,new_value", [("quantity", 3), ("unit_id", None)])
-def test_material_line_changes_hold_group_readiness(admitted, field, new_value):
+@pytest.mark.parametrize("field", ["quantity", "unit_id"])
+def test_material_line_changes_hold_group_readiness(admitted, field):
     case = admitted
+    value_column = getattr(ProjectAssetLine, field)
+    in_project = ProjectAssetLine.project_id == case["project_id"]
+    # Exercise the seeded quantity that made the old assignment of 3 a no-op.
+    target = ProjectAssetLine.quantity == 3 if field == "quantity" else ProjectAssetLine.id == case["line_id"]
+    with a2._committed_witness(case) as witness:
+        line_id, previous_value = witness.execute(
+            select(ProjectAssetLine.id, value_column).where(in_project, target)
+        ).one()
+    assert previous_value is not None
+    new_value = previous_value + 1 if field == "quantity" else None
+
     command = _partition(case)
     assert _execute(case, command)["revision_no"] == 1
+    prepared = _prepare(case)
+    assert prepared["status"] == "READY"
+    assert str(line_id) in prepared["line_ids"]
     before = _facts(case)
+    receipt = _read(case, command)
+    selected_line = ProjectAssetLine.id == line_id
     with Session(case["migrator"]) as fixture, fixture.begin():
-        setattr(fixture.get(ProjectAssetLine, case["line_id"]), field, new_value)
-    assert _prepare(case)["reason"] == "supplier_group_current_price_work_required"
+        line = fixture.scalars(select(ProjectAssetLine).where(in_project, selected_line)).one()
+        assert getattr(line, field) == previous_value
+        setattr(line, field, new_value)
+    with a2._committed_witness(case) as witness:
+        committed = witness.execute(select(value_column).where(in_project, selected_line)).scalar_one()
+    assert committed == new_value and committed != previous_value
+
+    held = _prepare(case)
+    assert held["status"] == "HOLD"
+    assert held["reason"] == "supplier_group_current_price_work_required"
     assert _facts(case) == before
+    assert _read(case, command) == receipt
 
 
 def test_fresh_csrf_grants_and_actor_scoped_history(admitted):
