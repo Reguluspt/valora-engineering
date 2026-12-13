@@ -9,6 +9,7 @@ import re
 import uuid
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -117,6 +118,45 @@ def _canonical_json(payload: dict | list) -> bytes:
     return json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
+
+
+_LINEAGE_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?)?"
+)
+
+
+def _lineage_manifests_match(retained: dict, rebuilt: dict, *, allow_naive: bool = False) -> bool:
+    """Compare one timestamp as an exact instant and preserve every other JSON binding."""
+    timestamps = []
+    representations = []
+    projections = []
+    for manifest in (retained, rebuilt):
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("analysis_snapshot"), dict):
+            return False
+        analysis = manifest["analysis_snapshot"]
+        timestamp = analysis.get("finalized_at")
+        # Limit fractions to stored microseconds and offsets to PostgreSQL's whole seconds.
+        if not isinstance(timestamp, str) or not _LINEAGE_TIMESTAMP.fullmatch(timestamp):
+            return False
+        try:
+            timestamps.append(datetime.fromisoformat(timestamp))
+        except ValueError:
+            return False
+        representations.append(timestamp)
+        projections.append({**manifest, "analysis_snapshot": {
+            key: value for key, value in analysis.items() if key != "finalized_at"
+        }})
+
+    first, second = timestamps
+    if first.utcoffset() is None or second.utcoffset() is None:
+        if not allow_naive or first.utcoffset() is not None or second.utcoffset() is not None:
+            return False
+        if representations[0] != representations[1]:
+            return False
+    elif first != second:
+        return False
+    return _canonical_json(projections[0]) == _canonical_json(projections[1])
 
 
 def _sha256_hex(payload: bytes) -> str:
@@ -1103,7 +1143,7 @@ def _t2_insert_artifact(
         )
     except (HTTPException, KeyError, TypeError, ValueError):
         _abort(db, 409, "preliminary_result_lineage_changed", "Nguồn gốc kết quả sơ bộ đã thay đổi.")
-    if _canonical_json(lineage_manifest) != _canonical_json(ctx.lineage_manifest):
+    if not _lineage_manifests_match(ctx.lineage_manifest, lineage_manifest, allow_naive=db.get_bind().dialect.name == "sqlite"):
         _abort(db, 409, "preliminary_result_lineage_changed", "Nguồn gốc kết quả sơ bộ đã thay đổi.")
 
     next_version = (

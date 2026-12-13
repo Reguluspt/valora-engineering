@@ -4643,3 +4643,5 @@ from app.modules.project_master_data.price_work_models import (  # noqa: E402, F
     PriceWorkSourceRetirement,
     PriceWorkSourceRevision,
 )
+
+from app.modules.project_master_data.supplier_group_models import GROUP_FACTS as GROUP_FACTS  # noqa: E402

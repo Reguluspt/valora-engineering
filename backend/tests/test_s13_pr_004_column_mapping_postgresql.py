@@ -471,6 +471,28 @@ def _historical_foreign_keys(connection, schema):
 
 
 def _isolate_price_work_successors(connection, operations, schema, later_tables, parity_tables):
+    from app.modules.project_master_data.supplier_group_models import GROUP_FACTS
+
+    groups = tuple(model.__table__ for model in GROUP_FACTS)
+    group_names = {table.name for table in groups}
+    present = group_names & set(inspect(connection).get_table_names(schema=schema))
+    if present:
+        assert present == group_names
+        foreign_keys = _historical_foreign_keys(connection, schema)
+        assert all(row["source_schema"] == row["target_schema"] == schema for row in foreign_keys)
+        expected = {(table.name, fk.name, fk.referred_table.name) for table in groups for fk in table.foreign_key_constraints}
+        assert {(row["source_table"], row["name"], row["target_table"]) for row in foreign_keys
+                if row["source_table"] in present and row["validated"]} == expected
+        assert all(row["source_table"] in present for row in foreign_keys if row["target_table"] in present)
+        for table in groups:
+            assert not connection.execute(text(f'SELECT 1 FROM "{schema}"."{table.name}" LIMIT 1')).first()
+            for fk in sorted(table.foreign_key_constraints, key=lambda fk: fk.name):
+                if fk.use_alter:
+                    operations.drop_constraint(fk.name, table.name, schema=schema, type_="foreignkey")
+        for table in reversed(groups):
+            operations.drop_table(table.name, schema=schema)
+        assert group_names.isdisjoint(inspect(connection).get_table_names(schema=schema))
+
     successor_tables = (
         "project_price_work_confirmation_withdrawals",
         "project_price_work_confirmation_pairs",

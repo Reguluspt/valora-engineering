@@ -66,6 +66,7 @@ from app.modules.project_master_data.models import (
 )
 from app.modules.project_master_data.workbench_schemas import AssetLineDraftSaveRequest
 from tests.g2_asset_review_helpers import seed_guarded_entry
+from tests import rt_b1_pg_lanes as b1_lanes
 from tests.test_g2_authority import _apply, _ready
 
 
@@ -80,6 +81,9 @@ _A3_ROUNDTRIP_ENDPOINT = (
 
 def _rt_a_database_lane(test_engine):
     assert test_engine.dialect.name == "postgresql" and os.environ.get("VALORA_ENV") == "test"
+    if b1_lanes.lane() is not None:
+        assert not os.environ.get("VALORA_RT_A2_GUARD") and not os.environ.get("VALORA_RT_A3_GUARD")
+        return b1_lanes.check_base(test_engine)
     url = test_engine.url
     endpoint = (url.host, url.port, url.database, url.username)
     a2 = os.environ.get("VALORA_RT_A2_GUARD")
@@ -134,7 +138,7 @@ def _verify_a3_connection(dbapi_connection, guard, database, role):
 @contextmanager
 def _migrated_rt_a_connection(test_engine):
     lane, revision = _rt_a_database_lane(test_engine)
-    guard = _a3_guard(test_engine) if lane == "a3" else None
+    guard = _a3_guard(test_engine) if lane == "a3" and b1_lanes.lane() is None else None
     with test_engine.connect() as conn:
         if guard is not None:
             _verify_a3_connection(conn.connection.driver_connection, guard,
@@ -147,6 +151,14 @@ def _migrated_rt_a_connection(test_engine):
 
 @pytest.fixture(scope="module")
 def roles():
+    if b1_lanes.lane() is not None:
+        selected = b1_lanes.roles_for(engine)
+        try:
+            yield selected
+        finally:
+            for role_engine in selected:
+                role_engine.dispose()
+        return
     lane, revision = _rt_a_database_lane(engine)
     if lane == "ci":
         # CI shares the existing regression engine for behavior.
@@ -190,6 +202,13 @@ def roles():
 
 @contextmanager
 def _committed_witness(case, *, writer_pids=()):
+    if case["app"].url.username == "rt_b1_app":
+        with case["app"].connect() as conn:
+            conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            current, login, pid = conn.execute(text("SELECT current_user, session_user, pg_backend_pid()")).one()
+            assert current == login == "rt_b1_app" and pid not in writer_pids
+            yield conn
+        return
     if case["app"].url.username != "rt_a3_app":
         with case["observer"].connect() as conn:
             yield conn
@@ -332,7 +351,7 @@ def _a3_observed(case, *, writer_pids):
 
 
 def _observed(case, *, writer_pids=()):
-    if case["app"].url.username == "rt_a3_app":
+    if case["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
         return _a3_observed(case, writer_pids=writer_pids)
     scope = case["organization_id"], case["project_id"]
     with Session(case["observer"]) as db:
@@ -414,7 +433,7 @@ def test_atomic_cutover_and_original_outcome(cohort):
         "version": before["version"] + 1, "policy": INITIAL_TRANSITION,
         "receipts": (first.outcome.receipt_id,), "journal": (1,), "audits": (first.outcome.audit_id,),
     }
-    if cohort["app"].url.username == "rt_a3_app":
+    if cohort["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
         with _committed_witness(cohort) as db:
             facts = db.execute(text("""
                 SELECT j.receipt_id, j.preview_sha256, j.case_sha256, j.adoption_sha256,
@@ -511,7 +530,7 @@ def test_missing_admission_and_ordinary_role_denials(cohort):
     assert rejected.value.status_code == 409
     assert _observed(cohort) == before
     command = _command(cohort)
-    if cohort["app"].url.username in {"rt_a2_app", "rt_a3_app"}:
+    if cohort["app"].url.username in {"rt_a2_app", "rt_a3_app", "rt_b1_app"}:
         bind = {"id": command.admission_id}
         select_admission = "SELECT id FROM project_case_cutover_admissions WHERE id=:id"
         with cohort["app"].connect() as conn:
@@ -559,7 +578,7 @@ def test_actual_transaction_faults_leave_no_success(cohort, monkeypatch, fault):
             # Mutate the exact target below the supported owner seam to exercise
             # the persisted after-state comparison independently of statement guards.
             connection = db.connection().connection.driver_connection
-            if cohort["app"].url.username == "rt_a3_app":
+            if cohort["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
                 changed = connection.execute(
                     """UPDATE public.projects SET row_version=row_version+1
                        WHERE organization_id=%s AND id=%s RETURNING row_version""",
@@ -584,7 +603,7 @@ def test_actual_transaction_faults_leave_no_success(cohort, monkeypatch, fault):
         expected = HTTPException
     with pytest.raises(expected) as rejected:
         _execute(cohort, command)
-    if fault == "wrong_project" and cohort["app"].url.username == "rt_a3_app":
+    if fault == "wrong_project" and cohort["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
         assert rejected.value.status_code == 409
         assert rejected.value.detail == {"error_code": "cutover_final_authority_changed"}
     assert _observed(cohort) == before
@@ -683,7 +702,7 @@ def _refresh_request(case):
 
 
 def _auth_witness(case, *, writer_pids=()):
-    if case["app"].url.username == "rt_a3_app":
+    if case["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
         scope = {"org": case["organization_id"], "actor": case["actor_id"], "sid": case["auth_id"]}
         with _committed_witness(case, writer_pids=writer_pids) as witness:
             facts = witness.execute(text("""
@@ -861,7 +880,7 @@ def test_grant_insertion_waits_on_actual_user_fence(cohort, monkeypatch):
             db.add(UserRole(id=grant_id, user_id=cohort["actor_id"], role_id=role_id))
 
     def visible_grant(observer):
-        if cohort["app"].url.username != "rt_a3_app":
+        if cohort["app"].url.username not in {"rt_a3_app", "rt_b1_app"}:
             return observer.scalar(select(UserRole.id).where(UserRole.id == grant_id))
         with _committed_witness(cohort, writer_pids=pids.values()) as witness:
             return witness.execute(text("""
@@ -885,9 +904,18 @@ def test_grant_insertion_waits_on_actual_user_fence(cohort, monkeypatch):
         assert visible_grant(observer) == grant_id
 
 
-def test_provisioner_first_commits_admission_across_the_project_fence(cohort):
+def test_provisioner_first_commits_admission_across_the_project_fence(cohort, monkeypatch):
     command = _command(cohort, admit=False)
     launcher = Event()
+    hold_project = cutover._hold_case_project
+    writer = {}
+
+    def observe_project_lock(db, **scope):
+        writer["pid"] = db.scalar(select(func.pg_backend_pid()))
+        launcher.set()
+        return hold_project(db, **scope)
+
+    monkeypatch.setattr(cutover, "_hold_case_project", observe_project_lock)
     with Session(cohort["fixture"]) as provisioner, cohort["observer"].connect() as observer:
         _provision(provisioner, cohort, command.admission_id)
         holder = provisioner.scalar(select(func.pg_backend_pid()))
@@ -895,23 +923,14 @@ def test_provisioner_first_commits_admission_across_the_project_fence(cohort):
         assert before["admissions"] == ()
 
         def transition():
-            launcher.set()
             return _execute(cohort, command)
 
         with ThreadPoolExecutor(max_workers=1) as workers:
             waiting = workers.submit(transition)
             try:
                 assert launcher.wait(5)
-                deadline = monotonic() + 2
-                while monotonic() < deadline:
-                    waiters = observer.scalars(text("""
-                        SELECT pid FROM pg_stat_activity WHERE :holder = ANY(pg_blocking_pids(pid))
-                    """), {"holder": holder}).all()
-                    if waiters:
-                        break
-                    sleep(0.01)
-                else:
-                    pytest.fail("Cutover did not wait behind the provisioner's Project lock")
+                assert writer["pid"] != holder
+                _blocked(observer, holder, writer["pid"])
                 assert _observed(cohort) == before and not waiting.done()
             finally:
                 provisioner.commit()

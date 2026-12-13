@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
+import os
 
 import pytest
 from fastapi import HTTPException, Response
@@ -420,7 +421,9 @@ def test_recovery_rejects_out_of_contract_dml(admitted, monkeypatch):
 
 def test_stage_o_roles_cannot_write_immutable_tables_or_act_as_owner(admitted):
     case = admitted
-    if case["app"].url.username == "rt_a3_app":
+    if case["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
+        family = case["app"].url.username.removesuffix("_app")
+        bootstrap = "sec001_bootstrap" if os.environ.get("GITHUB_ACTIONS") == "true" else f"{family}_bootstrap"
         for name, expectations in (
             ("app", ("SELECT", "INSERT")),
             ("observer", ()),
@@ -429,11 +432,13 @@ def test_stage_o_roles_cannot_write_immutable_tables_or_act_as_owner(admitted):
             with case[name].connect() as conn:
                 assert conn.execute(text("""
                     SELECT current_user, session_user,
-                           pg_has_role(current_user,'rt_a3_migrator','SET'),
-                           pg_has_role(current_user,'rt_a3_bootstrap','SET'),
+                           pg_has_role(current_user,:migrator,'SET'),
+                           pg_has_role(current_user,:bootstrap,'SET'),
                            ARRAY(SELECT p FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE'])
                                  AS p WHERE has_table_privilege(current_user,'public.price_work_business_command_receipts',p))
-                """)).one() == (f"rt_a3_{name}", f"rt_a3_{name}", False, False, list(expectations))
+                """), {"migrator": f"{family}_migrator", "bootstrap": bootstrap}).one() == (
+                    case[name].url.username, case[name].url.username, False, False, list(expectations),
+                )
     assert _draft_count(case) == 0
     assert recovery.save_working_draft(case["request"], case["project_id"], _draft_command(case))["draft_id"]
     assert _draft_count(case) == 1

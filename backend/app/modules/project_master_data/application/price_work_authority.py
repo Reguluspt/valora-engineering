@@ -1,6 +1,7 @@
 """Resolve exact epoch-one authority for the private Price Work owners."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -547,6 +548,9 @@ def integrated_request_digest(receipt_scope: tuple[UUID, UUID, UUID], invocation
 
 
 def valid_price_work_receipt(receipt, audit):
+    created_at = receipt.created_at
+    if not isinstance(created_at, datetime) or created_at.utcoffset() is None:
+        return False
     return bool(
         audit and isinstance(audit.payload, dict)
         and receipt.invocation_epoch == 1 and receipt.outcome_version == 1
@@ -561,7 +565,8 @@ def valid_price_work_receipt(receipt, audit):
             "result_id": str(receipt.result_source_revision_id or receipt.result_selection_id
                              or receipt.result_retired_source_revision_id or receipt.result_confirmation_id
                              or receipt.result_withdrawn_confirmation_id),
-            "project_row_version": receipt.outcome_project_row_version, "committed_at": receipt.created_at.isoformat(),
+            "project_row_version": receipt.outcome_project_row_version,
+            "committed_at": created_at.astimezone(timezone.utc).isoformat(),
         }
         and receipt.request_sha256 == integrated_request_digest(
             (receipt.organization_id, receipt.project_id, receipt.actor_user_id), receipt.invocation_binding)

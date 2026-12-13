@@ -16,6 +16,7 @@ from app.modules.excel_import.models import (
 from app.modules.project_master_data.application.preliminary_result_service import (
     _build_lineage_manifest,
     _canonical_json,
+    _lineage_manifests_match,
     _resolve_candidate_and_fields,
     _sha256_hex,
     snapshot_canonical_digest,
@@ -138,7 +139,7 @@ def _validate_manifest(
         )
     except Exception as exc:
         raise CurrentResultCorruption("Result manifest inputs are invalid.") from exc
-    if _canonical_json(manifest) != _canonical_json(expected):
+    if not _lineage_manifests_match(manifest, expected, allow_naive=db.get_bind().dialect.name == "sqlite"):
         raise CurrentResultCorruption("Result manifest does not match stored lineage.")
 
 
