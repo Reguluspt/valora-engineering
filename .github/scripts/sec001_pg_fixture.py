@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tarfile
 
 import psycopg
 from psycopg import sql
@@ -55,6 +56,39 @@ B1_FACTS = (
     "supplier_group_command_receipts", "project_supplier_group_revisions", "project_supplier_group_members",
     "project_supplier_group_snapshots", "project_supplier_group_slots",
 )
+B2_LANES = {
+    "candidate": ("valora_rt_b2_candidate", [
+        "tests/test_rt_b2_history_postgresql.py", "tests/test_rt_b2_nccq_postgresql.py", "tests/test_rt_b2_nccq_transport.py",
+    ]),
+    "migration": ("valora_rt_b2_migration", ["tests/test_rt_b2_migration_postgresql.py"]),
+}
+B2_HEAD = "b2252c0f0001"
+B2_CERTIFIED_BASELINE = "c732b50e991db9b373eb4c00b2582a47db72ec26"
+B2_ROLES = ("rt_b2_migrator", "rt_b2_app", "rt_b2_admission", "rt_b2_observer")
+B2_MARKER = "VALORA-252-RT-B.2-NCCQ-PREPARATION"
+B2_OPPONENT = "rt_b2_opponent"
+B2_OPPONENT_NODE = "test_project_lock_serializes_nccq_opponent"
+B2_ADMISSION = "project_nccq_admissions"
+B2_FACTS = (
+    "nccq_historical_results", "nccq_historical_reuse_versions", "nccq_history_command_receipts",
+    "project_nccq_reuse_handoffs", "project_nccq_reuse_handoff_items", "project_nccq_proposal_revisions",
+    "project_nccq_proposal_cells", "nccq_proposal_command_receipts",
+)
+B2_SOURCE_READ = """
+    customers canonical_assets asset_variants technical_specifications technical_specification_versions
+    raw_asset_observations asset_identity_decisions learning_feedback_events dossier_bundles dossier_source_files
+    dossier_extraction_snapshots dossier_extracted_tables dossier_extracted_rows dossier_alignment_runs dossier_row_alignments
+    knowledge_versions knowledge_lineage
+""".split()
+B2_OWNER_APPEND = """
+    raw_asset_observations asset_identity_decisions learning_feedback_events knowledge_versions knowledge_lineage
+    tenant_boundary_checks security_events security_audit_logs
+""".split()
+B2_LOCK_COLUMNS = {
+    "customers": "row_version", "canonical_assets": "row_version", "asset_variants": "row_version",
+    "technical_specification_versions": "row_version", "raw_asset_observations": "updated_at", "dossier_bundles": "updated_at",
+    "dossier_source_files": "updated_at", "dossier_row_alignments": "reviewed_at", "document_revision_current_heads": "document_revision",
+}
 A3_FACTS = """
     price_work_business_command_receipts project_price_work_confirmation_lines
     project_price_work_confirmation_pairs project_price_work_confirmation_withdrawals
@@ -125,15 +159,15 @@ APP_LIFECYCLE_APPEND = {
 }
 
 
-def run_tests(name, arguments, env, collect=False):
+def run_tests(name, arguments, env, collect=False, *, backend=BACKEND):
     destination = Path(env["RUNNER_TEMP"]) / "valora-sec001-results"
     destination.mkdir(exist_ok=True)
     report = destination / f"{name}.json"
     if report.exists():
         raise RuntimeError(f"Refusing to reuse pytest evidence: {name}")
     subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), "_pytest", str(report), *arguments],
-        cwd=BACKEND, env=env, check=True,
+        [sys.executable, str(backend.parent / ".github" / "scripts" / "sec001_pg_fixture.py"), "_pytest", str(report), *arguments],
+        cwd=backend, env=env, check=True,
     )
     result = json.loads(report.read_text(encoding="utf-8"))
     nodes = result["collected"]
@@ -171,10 +205,15 @@ def pytest_child(report_path, arguments):
                                      "outcome": report.outcome, "xfail": False})
 
         def pytest_runtest_logreport(self, report):
-            self.reports.append({
+            row = {
                 "nodeid": report.nodeid, "when": report.when,
                 "outcome": report.outcome, "xfail": bool(getattr(report, "wasxfail", False)),
-            })
+            }
+            if report.when == "call":
+                for key, value in report.user_properties:
+                    if key == "rt_b2_chromium":
+                        row[key] = value
+            self.reports.append(row)
 
     evidence = Evidence()
     code = pytest.main(["-pno:cacheprovider", "-vv", "-rs", "--tb=short", *arguments],
@@ -188,6 +227,7 @@ def pytest_child(report_path, arguments):
 def regression():
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     isolated = SEC_FILES + [path for _, _, files in B1_LANES.values() for path in files]
+    isolated += [path for _, files in B2_LANES.values() for path in files]
     arguments = [f"--ignore={name}" for name in isolated]
     nodes = run_tests("regression", arguments, env)
     t1 = [node for node in nodes if node.split("::", 1)[0] in T1_FILES]
@@ -272,7 +312,7 @@ def provision():
     return app_password, migrator_password
 
 
-def grant_lane(cursor, revision):
+def grant_lane(cursor, revision, *, roles=B1_ROLES):
     def apply(role, verb, tables, columns=None):
         keys = sql.SQL(", ").join(map(sql.Identifier, sorted(set(tables))))
         privilege = sql.SQL(verb)
@@ -280,7 +320,7 @@ def grant_lane(cursor, revision):
             privilege = sql.SQL("{} ({})").format(privilege, sql.SQL(", ").join(map(sql.Identifier, columns.split())))
         cursor.execute(sql.SQL("GRANT {} ON {} TO {}").format(privilege, keys, sql.Identifier(role)))
 
-    _, app, admission, observer = B1_ROLES
+    _, app, admission, observer = roles
     cursor.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
     cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(
         sql.SQL(", ").join(map(sql.Identifier, (app, admission, observer)))))
@@ -310,6 +350,26 @@ def grant_lane(cursor, revision):
         apply(app, "INSERT", B1_FACTS)
         apply(admission, "SELECT", (B1_ADMISSION,))
         apply(admission, "INSERT", (B1_ADMISSION,))
+
+
+def grant_b2_candidate(cursor):
+    def apply(role, verb, tables, columns=()):
+        names = sql.SQL(", ").join(sql.Identifier("public", name) for name in tables)
+        privilege = sql.SQL(verb)
+        if columns:
+            privilege = sql.SQL("{} ({})").format(privilege, sql.SQL(", ").join(map(sql.Identifier, columns)))
+        cursor.execute(sql.SQL("GRANT {} ON {} TO {}").format(privilege, names, sql.Identifier(role)))
+
+    _, app, admission, observer = B2_ROLES
+    apply(app, "SELECT", (B2_ADMISSION, *B2_FACTS, *B2_SOURCE_READ))
+    apply(app, "INSERT", (*B2_FACTS, *B2_OWNER_APPEND))
+    apply(app, "UPDATE", ("knowledge_versions",), ("status", "updated_at"))
+    for table, column in B2_LOCK_COLUMNS.items():
+        apply(app, "UPDATE", (table,), (column,))
+    apply(admission, "SELECT", (B2_ADMISSION, "project_case_policy_journal"))
+    apply(admission, "INSERT", (B2_ADMISSION,))
+    apply(observer, "SELECT", (B2_ADMISSION, *B2_FACTS, "knowledge_versions", "knowledge_lineage"))
+    apply(observer, "SELECT", ("audit_events",), ("id", "organization_id", "actor_user_id", "entity_id", "event_name", "command_name", "created_at"))
 
 
 @contextmanager
@@ -420,6 +480,126 @@ def run_b1_lanes(env):
     return by_lane
 
 
+@contextmanager
+def b2_ci_opponent(env, owner_password, expected):
+    database = B2_LANES["candidate"][0]
+    container = env["VALORA_SEC001_FIXTURE_CONTAINER"]
+    password = secrets.token_hex(24)
+    print(f"::add-mask::{password}", flush=True)
+    role, target = sql.Identifier(B2_OPPONENT), sql.Identifier(database)
+
+    def hba(content=None):
+        if content is None:
+            return subprocess.check_output(["docker", "exec", container, "sh", "-ec", 'cat "$PGDATA/pg_hba.conf"'])
+        subprocess.run(["docker", "exec", "-i", container, "sh", "-ec", 'cat > "$PGDATA/pg_hba.conf"'], input=content, check=True)
+
+    @contextmanager
+    def owner():
+        with psycopg.connect(host="127.0.0.1", port=55432, dbname=database, user=B2_ROLES[0], password=owner_password) as db:
+            yield db
+
+    with fixture_connection(expected_databases=expected) as admin:
+        original = hba()
+        rules = (f"host {database} {B2_OPPONENT} all scram-sha-256\nhost all {B2_OPPONENT} all reject\n").encode("ascii")
+        admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB "
+                              "NOCREATEROLE NOREPLICATION").format(role, sql.Literal(password)))
+        try:
+            admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(target, role))
+            with owner() as db:
+                db.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+                db.execute(sql.SQL("GRANT SELECT (id,organization_id,row_version), UPDATE (row_version) ON public.projects TO {}").format(role))
+            hba(rules + original)
+            assert admin.execute("SELECT pg_reload_conf()").fetchone() == (True,)
+            for forbidden in sorted((expected | {"postgres"}) - {database}):
+                try:
+                    with psycopg.connect(host="127.0.0.1", port=55432, dbname=forbidden, user=B2_OPPONENT,
+                                         password=password, connect_timeout=5):
+                        raise RuntimeError("RT-B.2 opponent connected outside its candidate database")
+                except psycopg.OperationalError as error:
+                    if "rejects connection" not in str(error):
+                        raise
+            yield password
+        finally:
+            try:
+                with owner() as db:
+                    db.execute(sql.SQL("REVOKE SELECT (id,organization_id,row_version), UPDATE (row_version) ON public.projects FROM {}").format(role))
+                    db.execute(sql.SQL("REVOKE USAGE ON SCHEMA public FROM {}").format(role))
+                admin.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(target, role))
+                admin.execute(sql.SQL("DROP ROLE {}").format(role))
+            finally:
+                hba(original)
+                assert admin.execute("SELECT pg_reload_conf()").fetchone() == (True,)
+            assert admin.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (B2_OPPONENT,)).fetchone() is None
+            assert hba() == original
+
+
+def run_b2_lanes(env):
+    actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=BACKEND, text=True).strip()
+    if os.environ.get("GITHUB_ACTIONS") != "true" or env["VALORA_EXPECTED_SOURCE_SHA"] != actual:
+        raise RuntimeError("B2 CI fixture requires the genuine verified GitHub Actions source")
+    predecessor = SEC_DATABASES | {database for database, _, _ in B1_LANES.values()}
+    expected = predecessor | {database for database, _ in B2_LANES.values()}
+    passwords = {role: secrets.token_hex(24) for role in B2_ROLES}
+    for password in passwords.values():
+        print(f"::add-mask::{password}", flush=True)
+    owner = B2_ROLES[0]
+    with fixture_connection(expected_databases=predecessor) as admin:
+        started, address, port, system = admin.execute("SELECT pg_postmaster_start_time()::text, host(inet_server_addr()), "
+            "inet_server_port(), system_identifier::text FROM pg_control_system()").fetchone()
+        bindings = {"postmaster_start": started, "server_address": address, "server_port": port, "system_identifier": system, "databases": {}}
+        for role, password in passwords.items():
+            admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB "
+                                  "NOCREATEROLE NOREPLICATION").format(sql.Identifier(role), sql.Literal(password)))
+        for database, _ in B2_LANES.values():
+            name = sql.Identifier(database)
+            marker = f"{B2_MARKER}/{database}/{system}"
+            admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE template0").format(name, sql.Identifier(owner)))
+            admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(name))
+            if database == B2_LANES["candidate"][0]:
+                admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(name, sql.SQL(", ").join(map(sql.Identifier, B2_ROLES[1:]))))
+            admin.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(name, sql.Literal(marker)))
+            oid = admin.execute("SELECT oid::int FROM pg_database WHERE datname=%s", (database,)).fetchone()[0]
+            bindings["databases"][database] = {"oid": oid, "marker": marker}
+
+    cases = {}
+    for lane, (database, files) in B2_LANES.items():
+        settings = {**env, "VALORA_ENV": "test", "POSTGRES_DB": database, "POSTGRES_USER": owner,
+                    "POSTGRES_PASSWORD": passwords[owner], "VALORA_RT_B2_LANE": lane, "VALORA_RT_B2_BINDINGS": json.dumps(bindings),
+                    **{f"VALORA_{role.upper()}_PASSWORD": password for role, password in passwords.items()}}
+        settings.pop("VALORA_SEC001_DISPOSABLE_PG", None)
+        settings.pop("VALORA_SEC001_MIGRATOR_PASSWORD", None)
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", B2_HEAD], cwd=BACKEND, env=settings, check=True)
+        if lane == "candidate":
+            with psycopg.connect(host="127.0.0.1", port=55432, dbname=database, user=owner, password=passwords[owner]) as db:
+                assert db.execute("SELECT version_num FROM public.alembic_version").fetchone() == (B2_HEAD,)
+                with db.cursor() as cursor:
+                    grant_lane(cursor, "b1252c0f0001", roles=B2_ROLES)
+                    grant_b2_candidate(cursor)
+            with b2_ci_opponent(settings, passwords[owner], expected) as opponent:
+                cases["opponent"] = run_tests("B2-opponent", [*files, "-k", B2_OPPONENT_NODE],
+                    {**settings, "VALORA_RT_B2_OPPONENT_PASSWORD": opponent})
+            cases[lane] = run_tests("B2-candidate", [*files, "-k", f"not {B2_OPPONENT_NODE}"], settings)
+        else:
+            cases[lane] = run_tests("B2-migration", files, settings)
+    return cases
+
+
+def certified_baseline_nodes(env):
+    destination = Path(env["RUNNER_TEMP"]) / "rt-b2-certified-baseline"
+    destination.mkdir()
+    archive = subprocess.Popen(["git", "archive", B2_CERTIFIED_BASELINE], cwd=BACKEND.parent, stdout=subprocess.PIPE)
+    with archive.stdout, tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+        files.extractall(destination, filter="data")
+    if archive.wait() != 0:
+        raise RuntimeError("Failed to read the exact RT-B.2 certified baseline tree")
+    baseline_backend = destination / "backend"
+    nodes = run_tests("b2-certified-baseline", ["--collect-only"], {**env, "PYTHONPATH": str(baseline_backend)},
+                      collect=True, backend=baseline_backend)
+    if len(nodes) != 2870:
+        raise RuntimeError("The certified baseline does not contain exactly 2870 test nodes")
+    return set(nodes)
+
+
 def security():
     app_password, migrator_password = provision()
     env = {
@@ -457,15 +637,19 @@ def security():
     regression_result = json.loads((destination / "regression.json").read_text(encoding="utf-8"))
     general = regression_result["collected"]
     b1 = run_b1_lanes(env)
+    b2 = run_b2_lanes(env)
     complete = run_tests("full-collection", ["--collect-only"], env, collect=True)
-    union = general + expected + [node for nodes in b1.values() for node in nodes]
-    if len(set(union)) != len(union) or set(union) != set(complete) or len(complete) < 2801:
+    baseline = certified_baseline_nodes(env)
+    union = general + expected + [node for phases in (b1, b2) for nodes in phases.values() for node in nodes]
+    if len(set(union)) != len(union) or set(union) != set(complete) or not baseline <= set(union):
         raise RuntimeError("Full backend collection differs from executed phase union")
     summary = {
         "backend_unique_PASS": len(complete), "FAIL": 0, "SKIP": 0,
         "T2_PASS": len(t2), "T3_PASS": len(t3), "tenant_route_nodes": 34,
         "PostgreSQL": 16, "app_role": "sec001_app", "migrator_role": "sec001_migrator",
         "B1_lanes": {name: len(nodes) for name, nodes in b1.items()},
+        "B2_lanes": {name: len(nodes) for name, nodes in b2.items()},
+        "B2_certified_baseline_nodes_preserved": len(baseline),
     }
     (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary), flush=True)

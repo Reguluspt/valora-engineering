@@ -3,7 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
-import os
 
 import pytest
 from fastapi import HTTPException, Response
@@ -22,6 +21,7 @@ from app.modules.project_master_data.asset_workbench_schemas import ConfirmAsset
 from app.modules.project_master_data.price_work_schemas import ApplyWorkingValue, OwnerHistoryRequest, SaveWorkingDraft
 from tests import test_g2_asset_workbench as a8
 from tests import test_rt_a2_cutover_postgresql as a2
+from tests.rt_b1_pg_lanes import bootstrap_role
 from tests.test_rt_a2_cutover_postgresql import cohort as _cohort, roles as _roles
 
 cohort = _cohort
@@ -423,7 +423,7 @@ def test_stage_o_roles_cannot_write_immutable_tables_or_act_as_owner(admitted):
     case = admitted
     if case["app"].url.username in {"rt_a3_app", "rt_b1_app"}:
         family = case["app"].url.username.removesuffix("_app")
-        bootstrap = "sec001_bootstrap" if os.environ.get("GITHUB_ACTIONS") == "true" else f"{family}_bootstrap"
+        bootstrap = bootstrap_role(family)
         for name, expectations in (
             ("app", ("SELECT", "INSERT")),
             ("observer", ()),

@@ -103,6 +103,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.VALORA_EXPECTED_SOURCE_SHA }}
+          fetch-depth: 0
       - name: Verify exact source commit
         run: |
           test "$(git rev-parse HEAD)" = "$VALORA_EXPECTED_SOURCE_SHA"
@@ -217,6 +218,19 @@ jobs:
           S3_REGION: us-east-1
           RUNNER_TEMP: ${{ runner.temp }}
         run: python ../.github/scripts/sec001_pg_fixture.py regression
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build isolated NCCQ browser entry
+        working-directory: frontend
+        run: |
+          npm ci
+          node node_modules/vite/bin/vite.js build --config tests/nccq/vite.config.ts --outDir "$RUNNER_TEMP/valora-nccq"
+          browser="$(command -v google-chrome || command -v chromium)"
+          test -x "$browser"
+          printf 'VALORA_NCCQ_CHROMIUM=%s\nVALORA_NCCQ_ASSETS=%s\n' "$browser" "$RUNNER_TEMP/valora-nccq" >> "$GITHUB_ENV"
       - name: Run mandatory SEC-001 PostgreSQL16 tenant and migration tests
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -288,6 +302,11 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
+      - name: Verify NCCQ transport and feature entry stay outside the production bundle
+        run: |
+          if grep -r -l -E '/_nccq/api|nccq-proposal-v1|nccq-history-v1' dist; then
+            exit 1
+          fi
       - name: Run frontend unit tests
         run: npm run test
       - name: Run Node dependency vulnerability scan

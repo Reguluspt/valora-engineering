@@ -435,6 +435,7 @@ def confirm_identity_decision(
     rejection_reason: str | None = None,
     command_id: uuid.UUID,
     correlation_id: str | None = None,
+    b2_precommit=None,
 ) -> tuple[AssetIdentityDecision, LearningFeedbackEvent | None]:
     """Commit one authorized, tenant-scoped human identity decision.
 
@@ -482,6 +483,8 @@ def confirm_identity_decision(
         ):
             _abort(db, 409, "idempotency_key_reused", "Mã lệnh đã được dùng cho dữ liệu khác.")
         feedback = _feedback_for_decision(db, existing.id)
+        if b2_precommit is not None:
+            b2_precommit(db)
         db.commit()
         return existing, feedback
 
@@ -568,6 +571,8 @@ def confirm_identity_decision(
     )
 
     try:
+        if b2_precommit is not None:
+            b2_precommit(db)
         db.commit()
         db.refresh(decision)
         if feedback_event is not None:

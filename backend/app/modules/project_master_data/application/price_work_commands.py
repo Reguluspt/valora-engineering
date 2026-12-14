@@ -430,10 +430,16 @@ def withdraw_price_work_source(request: Request, project_id: UUID, command: With
 
 
 def confirm_price_work(request: Request, project_id: UUID, command: ConfirmPriceWork) -> dict:
+    return _confirm_price_work(request, project_id, command)
+
+
+def _confirm_price_work(request: Request, project_id: UUID, command: ConfirmPriceWork, *, handoff=None) -> dict:
     command = ConfirmPriceWork.model_validate(command)
-    with owning_price_work(request, project_id, command, OwnerOperation.CONFIRM) as owner:
+    with owning_price_work(request, project_id, command, OwnerOperation.CONFIRM, handoff=handoff) as owner:
         state, replay = _authoring_state(owner, command)
         if replay is not None:
+            if handoff is not None:
+                handoff.check_replay(owner, replay)
             return replay
         state.require_positive_owner_proof()
         snap = owner.snapshot
@@ -476,8 +482,10 @@ def confirm_price_work(request: Request, project_id: UUID, command: ConfirmPrice
             membership_version=snap.seal.membership_version, set_sha256=snap.seal.authoritative_set_sha256,
             a8_confirmation_id=snap.workbench.latest.id, semantic_sha256=confirmation_digest(snap, pairs),
         )
-        result = _store(owner, command, "confirm", "result_confirmation_id", confirmation_id,
-                        ([confirmation], rows, selected_parts), receipt_id, now)
+        batches = ([confirmation], rows, selected_parts)
+        if handoff is not None:
+            batches += handoff.build(owner, confirmation_id, receipt_id, now)
+        result = _store(owner, command, "confirm", "result_confirmation_id", confirmation_id, batches, receipt_id, now)
         after = IntegratedPriceWork(owner.db, owner.snapshot, owner.origins)
         if after.current_confirmation() is None:
             unavailable("price_work_final_confirmation_changed")
