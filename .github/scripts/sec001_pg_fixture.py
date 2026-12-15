@@ -64,6 +64,7 @@ B2_LANES = {
 }
 B2_HEAD = "b2252c0f0001"
 B2_CERTIFIED_BASELINE = "c732b50e991db9b373eb4c00b2582a47db72ec26"
+B2_FIRST_CANDIDATE = "af1373a847095d8859791cb2878a74105771b444"
 B2_ROLES = ("rt_b2_migrator", "rt_b2_app", "rt_b2_admission", "rt_b2_observer")
 B2_MARKER = "VALORA-252-RT-B.2-NCCQ-PREPARATION"
 B2_OPPONENT = "rt_b2_opponent"
@@ -584,20 +585,24 @@ def run_b2_lanes(env):
     return cases
 
 
-def certified_baseline_nodes(env):
-    destination = Path(env["RUNNER_TEMP"]) / "rt-b2-certified-baseline"
+def archived_test_nodes(env, revision, phase, tests=()):
+    destination = Path(env["RUNNER_TEMP"]) / phase
     destination.mkdir()
-    archive = subprocess.Popen(["git", "archive", B2_CERTIFIED_BASELINE], cwd=BACKEND.parent, stdout=subprocess.PIPE)
-    with archive.stdout, tarfile.open(fileobj=archive.stdout, mode="r|") as files:
-        files.extractall(destination, filter="data")
+    archive = subprocess.Popen(["git", "archive", revision], cwd=BACKEND.parent, stdout=subprocess.PIPE)
+    with archive.stdout, tarfile.open(fileobj=archive.stdout, mode="r|") as archived:
+        archived.extractall(destination, filter="data")
     if archive.wait() != 0:
-        raise RuntimeError("Failed to read the exact RT-B.2 certified baseline tree")
-    baseline_backend = destination / "backend"
-    nodes = run_tests("b2-certified-baseline", ["--collect-only"], {**env, "PYTHONPATH": str(baseline_backend)},
-                      collect=True, backend=baseline_backend)
+        raise RuntimeError(f"Failed to read the exact tree for {phase}")
+    backend = destination / "backend"
+    return set(run_tests(phase, ["--collect-only", *tests], {**env, "PYTHONPATH": str(backend)},
+                         collect=True, backend=backend))
+
+
+def certified_baseline_nodes(env):
+    nodes = archived_test_nodes(env, B2_CERTIFIED_BASELINE, "b2-certified-baseline")
     if len(nodes) != 2870:
         raise RuntimeError("The certified baseline does not contain exactly 2870 test nodes")
-    return set(nodes)
+    return nodes
 
 
 def security():
@@ -640,8 +645,13 @@ def security():
     b2 = run_b2_lanes(env)
     complete = run_tests("full-collection", ["--collect-only"], env, collect=True)
     baseline = certified_baseline_nodes(env)
+    first_b2 = archived_test_nodes(env, B2_FIRST_CANDIDATE, "b2-first-candidate", [
+        "tests/test_rt_b2_nccq.py", *(file for _, files in B2_LANES.values() for file in files),
+    ])
+    if len(first_b2) != 43 or first_b2 & baseline:
+        raise RuntimeError("Expected 43 distinct first-candidate B2 nodes in the frozen correction checkpoint")
     union = general + expected + [node for phases in (b1, b2) for nodes in phases.values() for node in nodes]
-    if len(set(union)) != len(union) or set(union) != set(complete) or not baseline <= set(union):
+    if len(set(union)) != len(union) or set(union) != set(complete) or not (baseline | first_b2) <= set(union):
         raise RuntimeError("Full backend collection differs from executed phase union")
     summary = {
         "backend_unique_PASS": len(complete), "FAIL": 0, "SKIP": 0,
@@ -650,6 +660,7 @@ def security():
         "B1_lanes": {name: len(nodes) for name, nodes in b1.items()},
         "B2_lanes": {name: len(nodes) for name, nodes in b2.items()},
         "B2_certified_baseline_nodes_preserved": len(baseline),
+        "B2_first_candidate_nodes_preserved": len(first_b2),
     }
     (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary), flush=True)

@@ -13,6 +13,7 @@ from tests.test_g2_price_evidence import (
     entry_db as _entry_db, line_db as _line_db, workbench_db as _workbench_db,
     evidence_db as _evidence_db, request_for, execute, counts, cover_all, provider,
 )
+from tests.test_rt_b2_migration_postgresql import isolate_empty_b2_successors
 
 entry_db, line_db, workbench_db, evidence_db = _entry_db, _line_db, _workbench_db, _evidence_db
 
@@ -30,8 +31,9 @@ def test_one_head_round_trip_scope_and_sql_append_only(evidence_db):
     migration = revision()
     assert migration.down_revision == "c6d7e8f9a0b1"
     schema = db.get_bind().get_execution_options()["schema_translate_map"][None]
-    before = set(inspect(db.get_bind()).get_table_names(schema=schema))
     db.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+    isolate_empty_b2_successors(db.connection(), schema)
+    before = set(inspect(db.connection()).get_table_names(schema=schema))
     with Operations.context(MigrationContext.configure(db.connection())):
         from alembic import op
         for table in reversed(migration.TABLES):

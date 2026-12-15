@@ -1,6 +1,7 @@
 """RT-B.2 migration catalog, immutable boundaries and guarded downgrade."""
 
 from pathlib import Path
+import re
 from uuid import uuid4
 
 from alembic.config import Config
@@ -8,8 +9,9 @@ from alembic.runtime.environment import EnvironmentContext
 from alembic.runtime.migration import MigrationStep
 from alembic.script import ScriptDirectory
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import sort_tables
 
 from app.db.mixins import utc_now
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest
@@ -24,6 +26,68 @@ from tests.test_rt_b1_migration_postgresql import _ddl
 MODELS = (*HISTORY_FACTS, *PROPOSAL_FACTS)
 TABLES = {model.__tablename__ for model in MODELS}
 B1 = "b1252c0f0001"
+
+
+def isolate_empty_b2_successors(db, schema):
+    """Remove only metadata-created NCCQ tables from a historical test's owned schema."""
+    assert re.fullmatch(r"(?:g2|s13_pr004)_[0-9a-f]{32}", schema)
+    assert db.dialect.name == "postgresql"
+    assert db.execute(text("SELECT current_schemas(false), pg_my_temp_schema() = 0")).one() == ([schema], True)
+    assert db.execute(text("""
+        SELECT nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+        FROM pg_namespace WHERE nspname = :schema
+    """), {"schema": schema}).scalar_one() is True
+    tables = tuple(model.__table__ for model in MODELS)
+    assert len(tables) == len(TABLES) == 9
+    owned = db.execute(text("""
+        SELECT c.relname, c.relkind, c.relowner = n.nspowner
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = :schema AND c.relname = ANY(:tables)
+    """), {"schema": schema, "tables": sorted(TABLES)}).all()
+    assert {tuple(row) for row in owned} == {(name, "r", True) for name in TABLES}
+    quote = db.dialect.identifier_preparer.quote_identifier
+    qualified = {name: f"{quote(schema)}.{quote(name)}" for name in sorted(TABLES)}
+    db.exec_driver_sql(f"LOCK TABLE {', '.join(qualified.values())} IN ACCESS EXCLUSIVE MODE")
+
+    foreign_keys = db.execute(text("""
+        SELECT s.nspname, src.relname, fk.conname, t.nspname, dst.relname, fk.convalidated,
+               fk.condeferrable, fk.condeferred, fk.confdeltype, fk.confupdtype
+        FROM pg_constraint fk
+        JOIN pg_class src ON src.oid = fk.conrelid JOIN pg_namespace s ON s.oid = src.relnamespace
+        JOIN pg_class dst ON dst.oid = fk.confrelid JOIN pg_namespace t ON t.oid = dst.relnamespace
+        WHERE fk.contype = 'f' AND ((s.nspname = :schema AND src.relname = ANY(:tables))
+                                  OR (t.nspname = :schema AND dst.relname = ANY(:tables)))
+    """), {"schema": schema, "tables": sorted(TABLES)}).all()
+    actions = {None: "a", "RESTRICT": "r"}
+    expected = {(schema, table.name, fk.name, schema, fk.referred_table.name, True, bool(fk.deferrable),
+                 fk.initially == "DEFERRED", actions[fk.ondelete], actions[fk.onupdate])
+                for table in tables for fk in table.foreign_key_constraints}
+    assert {tuple(row) for row in foreign_keys} == expected, "B2 fixture FK drift or external dependency"
+    inspector = inspect(db)
+    for table in tables:
+        assert {column["name"] for column in inspector.get_columns(table.name, schema=schema)} == set(table.columns.keys())
+        assert inspector.get_pk_constraint(table.name, schema=schema)["constrained_columns"] == list(table.primary_key.columns.keys())
+        observed = {fk["name"]: (fk["constrained_columns"], fk["referred_columns"])
+                    for fk in inspector.get_foreign_keys(table.name, schema=schema)}
+        assert observed == {fk.name: ([element.parent.name for element in fk.elements],
+                                     [element.column.name for element in fk.elements])
+                            for fk in table.foreign_key_constraints}
+        assert db.exec_driver_sql(f"SELECT 1 FROM {qualified[table.name]} LIMIT 1").first() is None
+
+    drop_order = list(reversed(sort_tables(tables)))
+    positions = {table.name: position for position, table in enumerate(drop_order)}
+    for table in tables:
+        for fk in table.foreign_key_constraints:
+            target = fk.referred_table.name
+            if target in positions and target != table.name and not fk.use_alter:
+                assert positions[table.name] < positions[target]
+    for table in tables:
+        for fk in sorted(table.foreign_key_constraints, key=lambda fk: fk.name):
+            if fk.use_alter:
+                assert fk.referred_table.name in TABLES
+                db.exec_driver_sql(f"ALTER TABLE {qualified[table.name]} DROP CONSTRAINT {quote(fk.name)} RESTRICT")
+    for table in drop_order:
+        db.exec_driver_sql(f"DROP TABLE {qualified[table.name]} RESTRICT")
 
 
 @pytest.fixture(scope="module")

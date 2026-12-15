@@ -21,7 +21,7 @@ export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransp
   const mode = group ? modeByGroup[group.id] ?? "auto" : "auto";
   const buffer = group ? control.buffer(group) : undefined;
   const edits = Object.values(buffer?.edits ?? {});
-  const stale = edits.length > 0 && buffer?.base !== control.base;
+  const stale = edits.length > 0 && (buffer?.base !== control.base || buffer?.requiresReconcile);
   const disabled = !!control.pending || control.loading || control.busy || !!stale || control.conflict || !view?.token || !view.writable;
   const commandDisabled = disabled || edits.length > 0;
 
@@ -64,7 +64,7 @@ export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransp
             <ToggleButton checked={mode === "manual"} onClick={() => setModeByGroup(previous => ({ ...previous, [group.id]: "manual" }))}>Thủ công</ToggleButton>
           </div>
         </div>
-        <NccqGrid key={group.id} group={group} disabled={disabled} automatic={mode === "auto"}
+        <NccqGrid key={group.id} group={group} disabled={disabled} fillDisabled={commandDisabled} automatic={mode === "auto"}
           edits={buffer?.edits ?? {}} undoAvailable={!!buffer?.undo.length} redoAvailable={!!buffer?.redo.length}
           onEdit={next => control.amend(group, next)} onUndo={() => control.history(group, "undo")}
           onRedo={() => control.history(group, "redo")}
@@ -73,7 +73,7 @@ export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransp
           <Button appearance="primary" disabled={disabled || !edits.length}
             onClick={() => void control.submit({ operation: "patch", group_id: group.id, edits })}>Lưu giá đề xuất</Button>
           <Button disabled={commandDisabled} onClick={() => void control.submit({ operation: "refresh" })}>Làm mới giá đề xuất</Button>
-          {(stale || control.conflict) && edits.length > 0 && <Button disabled={control.loading || !!control.pending} onClick={() => control.reconcile(group)}>Đối chiếu bản nháp</Button>}
+          {(stale || control.conflict) && edits.length > 0 && <Button disabled={control.loading || !!control.pending || control.needsReload || !view.writable} onClick={() => control.reconcile(group)}>Đối chiếu bản nháp</Button>}
           {edits.length > 0 && <Button disabled={!!control.pending} onClick={() => control.discard(group)}>Bỏ bản nháp nhóm</Button>}
         </div>
       </section>

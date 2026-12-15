@@ -11,8 +11,9 @@ from http.cookies import SimpleCookie
 from uuid import UUID, uuid4
 
 from docx import Document
-from fastapi import Request, Response, UploadFile
+from fastapi import HTTPException, Request, Response, UploadFile
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.workbench import create_session
@@ -51,7 +52,7 @@ from app.modules.project_master_data.models import (
     Role, TaxonomyNode, Unit, User, UserRole,
 )
 from app.modules.project_master_data.asset_identity_schemas import CanonicalAssetCreate, CanonicalAssetUpdate
-from app.modules.project_master_data.nccq_history_models import NccqAdmission, NccqHistoricalVersion
+from app.modules.project_master_data.nccq_history_models import NccqAdmission, NccqHistoricalVersion, NccqReuseHandoff
 from app.modules.project_master_data.nccq_history_schemas import AcceptHistoryResult, CaptureObservation, ChangeHistoryVersion, ProposeHistoryVersion
 from app.modules.project_master_data.schemas import ProjectAssetLineUpdate
 from app.modules.project_master_data.workbench_schemas import WorkbenchSessionCreate
@@ -530,11 +531,17 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
             from app.modules.project_master_data.models import ProjectCasePolicyJournal
             case["cutover"] = witness.get(ProjectCasePolicyJournal, (org.id, project.id, 1)).receipt_id
         b1._admit(case)
+        with pytest.raises(HTTPException) as missing_admission:
+            capture_observation(open_app, request, project.id, target["session"].id, selected_line.id, storage, kind="TARGET_B2")
+        assert missing_admission.value.detail == {"error_code": "nccq_admission_required"}
         with Session(provisioner) as owner, owner.begin():
             lock_project(owner, org_id=org.id, project_id=project.id)
             owner.add(NccqAdmission(organization_id=org.id, project_id=project.id, id=uuid4(), kind="TARGET_B2",
                 epoch=1, cutover_receipt_id=case["cutover"], terms_version=1, comparison_terms=terms,
                 terms_sha256=canonical_digest(terms), admitted_by_user_id=actor.id, created_at=datetime.now(timezone.utc)))
+        assert prepare_nccq(open_app, request, project.id, target["session"].id, storage) == {
+            "readiness": "HOLD", "reason": "supplier_group_current_price_work_required", "groups": [], "actual_coverage": 0,
+        }
         observation_id = capture_observation(open_app, request, project.id, target["session"].id, selected_line.id, storage, kind="TARGET_B2")
         target_case = AdmittedCase(org.id, org.organization_slug, actor.id, actor.email, project.id, target["session"].id, "TARGET_B2")
         body = DecideIdentity(workbench_session_id=target_case.workbench_id, observation_id=observation_id,
@@ -555,6 +562,29 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
                                  activation_receipt_id=activation) for supplier, version, activation, _ in published]) if line.line_id == selected_line.id else
             dict(line_id=line.line_id, outcome="NEW", review_note="Explicitly reviewed new synthetic asset") for line in prepared.line_versions
         ]}
+        if split:
+            matched = next(line for line in handoff["lines"] if line["outcome"] == "MATCH")
+            other = next(line for line in handoff["lines"] if line["outcome"] == "NEW")
+            first, second, last = matched["selections"]
+            invalid = (
+                (matched | {"observation_id": identity[2]}, other, "nccq_historical_proof_unavailable"),
+                (matched | {"technical_spec_version_id": uuid4()}, other, "nccq_historical_proof_unavailable"),
+                (matched | {"line_id": other["line_id"]}, other | {"line_id": matched["line_id"], "outcome": "MISSING_PROOF"},
+                 "nccq_historical_proof_unavailable"),
+                (matched | {"selections": [first | {"supplier_id": second["supplier_id"]}, last]}, other, "nccq_history_selection_unavailable"),
+                (matched | {"selections": [first | {"activation_receipt_id": second["activation_receipt_id"]}, second, last]}, other,
+                 "nccq_historical_proof_unavailable"),
+            )
+            for altered_match, altered_other, code in invalid:
+                replay_lines = [altered_match if line is matched else altered_other if line is other else line for line in handoff["lines"]]
+                orders = [replay_lines] if altered_match["line_id"] == matched["line_id"] else [replay_lines, list(reversed(replay_lines))]
+                for ordered_lines in orders:
+                    with pytest.raises(HTTPException) as blocked:
+                        confirm_price_work_with_reuse(open_app, request, project.id, command, {"version": 1, "lines": ordered_lines}, storage)
+                    assert blocked.value.detail == {"error_code": code}
+                    assert a3._prepare(case).status != "COMPLETE"
+                    with open_app() as observer:
+                        assert observer.scalar(select(NccqReuseHandoff.line_id).filter_by(organization_id=org.id, project_id=project.id)) is None
         confirmation = confirm_price_work_with_reuse(open_app, request, project.id, command, handoff, storage)
         assert a3._prepare(case).status == "COMPLETE"
         print("Actual A3 confirmation and atomic B2 reuse handoff PASS", flush=True)

@@ -14,6 +14,7 @@ interface Props {
   group: NccqGroup;
   edits: Record<string, CellEdit>;
   disabled: boolean;
+  fillDisabled?: boolean;
   automatic: boolean;
   undoAvailable: boolean;
   redoAvailable: boolean;
@@ -23,11 +24,12 @@ interface Props {
   onRedo: () => void;
 }
 
-export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, redoAvailable,
+export function NccqGrid({ group, edits, disabled, fillDisabled = disabled, automatic, undoAvailable, redoAvailable,
   onEdit, onFill, onUndo, onRedo }: Props) {
   const [anchor, setAnchor] = useState<Point>({ row: 0, column: 0 });
   const [lead, setLead] = useState<Point>(anchor);
   const [editing, setEditing] = useState<{ point: Point; text: string }>();
+  const endingEdit = useRef(false);
   const [notice, setNotice] = useState("");
   const nodes = useRef(new Map<string, HTMLElement>());
   const dialogInput = useRef<HTMLTextAreaElement>(null);
@@ -55,6 +57,13 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
     nodes.current.get(`${next.row}:${next.column}`)?.focus();
   }
 
+  function tabPosition(point: Point, reverse: boolean): Point | undefined {
+    const width = group.slots.length;
+    const position = point.row * width + point.column + (reverse ? -1 : 1);
+    if (position < 0 || position >= rows.length * width) return;
+    return { row: Math.floor(position / width), column: position % width };
+  }
+
   function paste(text: string, html = "") {
     try {
       const rectangle = html ? parseWordTable(html) : parseTsv(text);
@@ -70,6 +79,8 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
 
   function pasteEvent(event: ClipboardEvent) {
     if (disabled || editing) return;
+    const cell = event.target instanceof Element ? event.target.closest("[data-slot-id][data-row-id]") : null;
+    if (!cell || cell.getAttribute("aria-readonly") === "true") return;
     event.preventDefault();
     const plain = event.clipboardData.getData("text/plain");
     const html = event.clipboardData.getData("text/html");
@@ -95,16 +106,20 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
 
   function beginEdit(point: Point, text?: string) {
     const item = rows[point.row]?.[point.column];
-    if (!disabled && item) setEditing({ point, text: text ?? item.value ?? "" });
+    if (!disabled && item) {
+      endingEdit.current = false;
+      setEditing({ point, text: text ?? item.value ?? "" });
+    }
   }
 
   function finishEdit(move?: Point) {
-    if (!editing) return;
+    if (!editing || endingEdit.current || disabled) return;
     const { point, text } = editing;
     const item = rows[point.row]?.[point.column];
     if (!item) return;
     try {
       const price = parseVnd(text);
+      endingEdit.current = true;
       if (price !== item.value) onEdit([price === null ? { ...item.key, action: "clear" }
         : { ...item.key, action: "set", amount_vnd: price }]);
       setEditing(undefined);
@@ -116,6 +131,11 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
     if (editing) return;
     const shift = event.shiftKey;
     const shortcut = event.ctrlKey || event.metaKey;
+    if (event.key === "Tab") {
+      const next = tabPosition(point, shift);
+      if (next) { event.preventDefault(); focus(next); }
+      return;
+    }
     const movement: Record<string, Point> = {
       ArrowUp: { ...point, row: point.row - 1 }, ArrowDown: { ...point, row: point.row + 1 },
       ArrowLeft: { ...point, column: point.column - 1 }, ArrowRight: { ...point, column: point.column + 1 },
@@ -153,10 +173,10 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
   return <div className="nccq-grid">
     <div className="nccq-actions" role="group" aria-label="Công cụ bảng đề xuất">
       {automatic && <>
-        <Button disabled={disabled || !fillable.length} appearance="primary" onClick={() => onFill(fillable, [])}>Tự điền ô trống</Button>
-        <Button disabled={disabled || !rows[lead.row]?.[lead.column] || !fillable.some(cell => cell.line_id === rows[lead.row][lead.column]?.key.line_id)}
+        <Button disabled={fillDisabled || !fillable.length} appearance="primary" onClick={() => onFill(fillable, [])}>Tự điền ô trống</Button>
+        <Button disabled={fillDisabled || !rows[lead.row]?.[lead.column] || !fillable.some(cell => cell.line_id === rows[lead.row][lead.column]?.key.line_id)}
           onClick={fillAnchor}>Chọn NCC làm mốc dòng</Button>
-        {selectedCleared.length > 0 && <Button disabled={disabled} onClick={() => onFill(selectedCleared, [])}>Điền lại ô đã xóa</Button>}
+        {selectedCleared.length > 0 && <Button disabled={fillDisabled} onClick={() => onFill(selectedCleared, [])}>Điền lại ô đã xóa</Button>}
       </>}
       <Button disabled={disabled} onClick={() => { setPasteOpen(true); queueMicrotask(() => dialogInput.current?.focus()); }}>Dán dữ liệu</Button>
       <Button onClick={() => void navigator.clipboard.writeText(copyText()).then(() => setNotice("Đã sao chép vùng chọn."), () => setNotice("Hãy sao chép bằng Ctrl+C."))}>Sao chép</Button>
@@ -203,8 +223,17 @@ export function NccqGrid({ group, edits, disabled, automatic, undoAvailable, red
               {active && editing ? <Input autoFocus inputMode="decimal" aria-label={`Sửa giá ${label}`} value={editing.text}
                 onChange={(_, data) => setEditing({ point, text: data.value })}
                 onBlur={() => finishEdit()} onKeyDown={event => {
-                  if (event.key === "Escape") { event.preventDefault(); setEditing(undefined); focus(point); }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    endingEdit.current = true;
+                    setEditing(undefined);
+                    focus(point);
+                  }
                   if (event.key === "Enter") { event.preventDefault(); finishEdit({ row: row + 1, column }); }
+                  if (event.key === "Tab") {
+                    const next = tabPosition(point, event.shiftKey);
+                    if (next) { event.preventDefault(); finishEdit(next); }
+                  }
                 }} /> : <><span className="nccq-amount">{item?.value ?? "—"}</span><small>{item?.source ?? "Không khả dụng"}</small></>}
             </TableCell>;
           })}

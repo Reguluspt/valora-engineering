@@ -189,6 +189,14 @@ def create_browser_app(*, origin, roster, result_sources, quotation_store, brows
         with Session(login_owner) as db:
             return auth.login(payload, response, request, db)
 
+    @app.post("/api/v1/auth/logout")
+    def logout(response: Response, request: Request):
+        with session_factory() as db:
+            session = read_session(db, request)
+            if not any((case.organization_id, case.actor_id) == (session.organization_id, session.user_id) for case in roster):
+                raise denial(401, "nccq_login_denied")
+            return auth.logout(response, request, db, session)
+
     @app.get(f"{PREFIX}/cases")
     def list_cases(request: Request):
         with session_factory() as db:

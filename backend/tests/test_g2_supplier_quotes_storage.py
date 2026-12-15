@@ -14,6 +14,7 @@ from tests.test_g2_supplier_quotes import (
     evidence_db as _evidence_db, covered_db as _covered_db, quote_db as _quote_db,
     request_for, execute, draft_all, counts, provider,
 )
+from tests.test_rt_b2_migration_postgresql import isolate_empty_b2_successors
 
 entry_db, line_db, workbench_db = _entry_db, _line_db, _workbench_db
 evidence_db, covered_db, quote_db = _evidence_db, _covered_db, _quote_db
@@ -32,8 +33,9 @@ def test_round_trip_append_only_pinned_sources_and_constraints(quote_db):
     migration = revision()
     assert migration.down_revision == "d7e8f9a0b1c2"
     schema = db.get_bind().get_execution_options()["schema_translate_map"][None]
-    before = set(inspect(db.get_bind()).get_table_names(schema=schema))
     db.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+    isolate_empty_b2_successors(db.connection(), schema)
+    before = set(inspect(db.connection()).get_table_names(schema=schema))
     with Operations.context(MigrationContext.configure(db.connection())):
         from alembic import op
         for table in reversed(migration.TABLES):

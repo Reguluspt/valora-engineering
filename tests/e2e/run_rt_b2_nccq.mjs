@@ -122,6 +122,94 @@ try {
   await eventually(async () => (await amounts()).every((amount) => /^\d+$/.test(amount)), "Historical and automatic prices did not persist");
   const fromOwners = await amounts();
   assert.ok(input.target.historical.every((price) => fromOwners.includes(price)));
+  await evaluate((selector) => document.querySelector(selector).click(), editCells);
+  await key("ArrowRight", "ArrowRight", 39);
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 1);
+  await key("ArrowDown", "ArrowDown", 40, 8);
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 4);
+  assert.equal(await evaluate((selector) => document.querySelectorAll(`${selector}[aria-selected="true"]`).length, editCells), 2);
+  await key("Tab", "Tab", 9);
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 5);
+  await key("Tab", "Tab", 9, 8);
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 4);
+  await key("F2", "F2", 113);
+  assert.equal(await evaluate(() => document.activeElement.tagName), "INPUT");
+  await key("a", "KeyA", 65, 2);
+  await page("Input.insertText", { text: "987" });
+  await key("Escape", "Escape", 27);
+  assert.deepEqual(await amounts(), fromOwners);
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 4);
+  await key("Enter", "Enter", 13);
+  await key("a", "KeyA", 65, 2);
+  await page("Input.insertText", { text: "876" });
+  await key("Enter", "Enter", 13);
+  assert.equal((await amounts())[4], "876");
+  assert.equal(await evaluate((selector) => [...document.querySelectorAll(selector)].indexOf(document.activeElement), editCells), 7);
+  assert.equal(await evaluate(() => [...document.querySelectorAll("button")].find(node => node.textContent === "Tự điền ô trống")?.disabled), true);
+  await key("z", "KeyZ", 90, 2);
+  assert.deepEqual(await amounts(), fromOwners);
+  await key("Delete", "Delete", 46);
+  assert.equal((await amounts())[7], "—");
+  await key("z", "KeyZ", 90, 2);
+  assert.deepEqual(await amounts(), fromOwners);
+  const copied = await evaluate(() => {
+    const clipboardData = new DataTransfer();
+    document.activeElement.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData("text/plain");
+  });
+  assert.equal(copied, fromOwners[7]);
+  await button("Thủ công");
+  assert.equal(await evaluate(() => [...document.querySelectorAll("button")].some(node => node.textContent === "Tự điền ô trống")), false);
+  await button("Tự động");
+
+  const oneCell = "<table><tr><td>901</td></tr></table>";
+  const badHtml = [
+    ["rowspan", '<table><tr><td rowspan="2">901</td></tr></table>'],
+    ["colspan", '<table><tr><td colspan="2">901</td></tr></table>'],
+    ["header", "<table><thead><tr><th>901</th></tr></thead><tr><td>902</td></tr></table>"],
+    ["active-element", `<script type="text/plain"></script>${oneCell}`],
+    ["formula", '<table><tr><td x:fmla="=1+1">901</td></tr></table>'],
+    ["css-url", `<style>td { background: url("#synthetic"); }</style>${oneCell}`],
+    ["css-expression", '<table><tr><td style="width:expression(1)">901</td></tr></table>'],
+    ["meta-refresh", `<meta http-equiv="refresh" content="0">${oneCell}`],
+    ["two-tables", oneCell + oneCell],
+    ["inside-office-link", '<table><tr><td><link rel="file-list" href="file:///synthetic.xml">901</td></tr></table>'],
+    ["unsupported-link", `<link rel="stylesheet" href="file:///synthetic.css">${oneCell}`],
+  ];
+  async function deliverHtml(html, selector = editCells) {
+    await evaluate((payload, targetSelector) => {
+      const cell = document.querySelector(targetSelector);
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", payload);
+      clipboardData.setData("text/plain", "999");
+      cell.click();
+      cell.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+    }, html, selector);
+  }
+  for (const [name, html] of badHtml) {
+    await deliverHtml(html);
+    assert.deepEqual(await amounts(), fromOwners, `Invalid Word HTML changed the draft (${name})`);
+  }
+  await deliverHtml(oneCell, 'td[aria-readonly="true"]');
+  assert.deepEqual(await amounts(), fromOwners, "An official field accepted clipboard input");
+  await deliverHtml('<link rel="file-list" href="file:///synthetic.xml">' + oneCell);
+  assert.equal((await amounts())[0], "901");
+  await key("z", "KeyZ", 90, 2);
+  assert.deepEqual(await amounts(), fromOwners);
+  await deliverHtml("<table><tr><td>901</td><td>902</td><td>903</td></tr><tr><td>904</td><td>905</td><td>906</td></tr></table>");
+  assert.deepEqual((await amounts()).slice(0, 7), ["901", "902", "903", "904", "905", "906", fromOwners[6]]);
+  await key("z", "KeyZ", 90, 2);
+  assert.deepEqual(await amounts(), fromOwners);
+  await evaluate((selector) => {
+    const cell = document.querySelector(selector);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "911\t912\t913\n914\t915\t916");
+    cell.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  }, editCells);
+  assert.deepEqual((await amounts()).slice(0, 7), ["911", "912", "913", "914", "915", "916", fromOwners[6]]);
+  await key("z", "KeyZ", 90, 2);
+  assert.deepEqual(await amounts(), fromOwners);
+
   const modes = input.office === "both" || (input.office && input.target.rows === 150) ? ["excel", "word"] : [input.office || null];
   if (!input.office) {
     await send("Browser.grantPermissions", { origin: input.origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
@@ -183,7 +271,28 @@ try {
   assert.equal(snapshot.actual_coverage, 0);
   assert.match(snapshot.snapshot_sha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(snapshot.lines.map((line) => line.proposal.amount_vnd), expected.filter((_, index) => index % 3 === 0));
+  await deliverHtml(oneCell);
+  assert.equal((await amounts())[0], "901");
+  const revoked = await evaluate(async () => {
+    const csrf = document.cookie.split("; ").find(cookie => cookie.startsWith("XSRF-TOKEN="))?.slice("XSRF-TOKEN=".length);
+    const response = await fetch("/api/v1/auth/logout", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf ?? "") }, body: "{}",
+    });
+    return response.status;
+  });
+  assert.equal(revoked, 200);
+  await button("Lưu giá đề xuất");
+  await eventually(() => evaluate(() => !document.querySelector('[role="grid"]')
+    && document.querySelector(".nccq-preparation")?.textContent.includes("Phiên hoặc quyền truy cập hiện không khả dụng.")),
+  "The grid stayed available after session revocation");
+  assert.equal(await evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("valora:nccq:r2:"))
+    .map(key => JSON.parse(sessionStorage.getItem(key)))
+    .some(state => state.pending === null && Object.values(state.buffers).some(buffer => Object.keys(buffer.edits).length > 0))), true);
+  await button("Tải lại");
+  await eventually(() => evaluate(() => !document.querySelector('[role="grid"]')
+    && document.querySelector(".nccq-preparation")?.getAttribute("aria-busy") === "false"), "Reload exposed a revoked grid");
   console.log(JSON.stringify({ source: input.sha, tree: input.tree, chromium: true, rows: input.target.rows, clipboards: clipboardProofs,
+    rejected_word_html: badHtml.map(([name]) => name), keyboard_range_focus_mode: true, logout_revocation: true,
     persisted_cells: expected.length, actual_coverage: snapshot.actual_coverage, snapshot_sha256: snapshot.snapshot_sha256 }));
 } finally {
   if (browser.exitCode === null && browser.pid) {

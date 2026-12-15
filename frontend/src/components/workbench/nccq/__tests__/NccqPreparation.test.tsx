@@ -79,4 +79,120 @@ describe("NCCQ preparation", () => {
     expect(Object.values(hook!.buffer(second).edits)).toEqual([edit(second)]);
     act(() => root!.unmount());
   });
+
+  it.each(["fill", "refresh"] as const)("recovers a draft-free %s conflict after loading a writable revision", async operation => {
+    vi.stubGlobal("crypto", webcrypto);
+    const projection = state();
+    const fresh = { ...projection, token: { session_id: "workbench", proposal_revision: { id: "fresh", number: 1 } } };
+    const execute = vi.fn().mockRejectedValueOnce(new ApiError("Stale", 409, "nccq_proposal_token_changed"))
+      .mockImplementation(async command => ({ command_id: command.command_id }));
+    const load = vi.fn().mockResolvedValueOnce(projection).mockResolvedValue(fresh);
+    const api = { load, execute, receipt: vi.fn() };
+    let hook: ReturnType<typeof useNccqPreparation>;
+    let root: ReactTestRenderer;
+    function Harness() { hook = useNccqPreparation("conflict-without-draft", api); return null; }
+    await act(async () => { root = create(<Harness />); });
+    const [first] = projection.groups;
+    const command = operation === "fill" ? { operation, group_id: first.id, targets: [edit(first)] } as const : { operation };
+    await act(async () => hook!.submit(command));
+    expect(hook!.pending).toBeNull();
+    expect(hook!.conflict).toBe(true);
+    await act(async () => hook!.reload());
+    expect(hook!.projection).toEqual(fresh);
+    expect(hook!.conflict).toBe(false);
+    await act(async () => hook!.submit(command));
+    expect(execute.mock.calls[1][0].token).toEqual(fresh.token);
+    expect(execute.mock.calls[1][0].command_id).not.toEqual(execute.mock.calls[0][0].command_id);
+    act(() => root!.unmount());
+  });
+
+  it("requires a fresh writable load and explicit reconciliation of each conflicting draft", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const old = state();
+    const fresh = { ...old, token: { session_id: "workbench", proposal_revision: { id: "fresh", number: 1 } } };
+    const execute = vi.fn().mockRejectedValueOnce(new ApiError("Stale", 409, "nccq_proposal_token_changed"))
+      .mockImplementation(async command => ({ command_id: command.command_id }));
+    const load = vi.fn().mockResolvedValueOnce(old).mockRejectedValueOnce(new ApiError("Denied", 403))
+      .mockResolvedValueOnce({ ...fresh, writable: false }).mockResolvedValue(fresh);
+    const api = { load, execute, receipt: vi.fn() };
+    let hook: ReturnType<typeof useNccqPreparation>;
+    let root: ReactTestRenderer;
+    function Harness() { hook = useNccqPreparation("multi-group-conflict", api); return null; }
+    await act(async () => { root = create(<Harness />); });
+    const [first, second] = old.groups;
+    act(() => hook!.amend(first, [edit(first)]));
+    act(() => hook!.amend(second, [edit(second)]));
+    const patch = (target: NccqGroup) => ({ operation: "patch" as const, group_id: target.id, edits: [edit(target)] });
+    await act(async () => hook!.submit(patch(first)));
+    expect(hook!.needsReload).toBe(true);
+    act(() => hook!.reconcile(first));
+    expect(hook!.buffer(first).requiresReconcile).toBe(true);
+    await act(async () => hook!.reload());
+    expect(hook!.projection).toBeUndefined();
+    expect(hook!.needsReload).toBe(true);
+    await act(async () => hook!.reload());
+    expect(hook!.projection?.writable).toBe(false);
+    await act(async () => hook!.submit(patch(first)));
+    expect(execute).toHaveBeenCalledTimes(1);
+    await act(async () => hook!.reload());
+    expect(hook!.needsReload).toBe(false);
+    expect(hook!.conflict).toBe(true);
+    expect(Object.values(hook!.buffer(second).edits)).toEqual([edit(second)]);
+    act(() => hook!.reconcile(first));
+    expect(hook!.buffer(first).base).toBe("fresh");
+    expect(hook!.buffer(second).requiresReconcile).toBe(true);
+    await act(async () => hook!.submit(patch(second)));
+    expect(execute).toHaveBeenCalledTimes(1);
+    await act(async () => hook!.submit(patch(first)));
+    expect(execute.mock.calls[1][0].token).toEqual(fresh.token);
+    expect(Object.values(hook!.buffer(second).edits)).toEqual([edit(second)]);
+    act(() => root!.unmount());
+  });
+
+  it("removes a denied write projection immediately while retaining the local draft", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const projection = state();
+    const execute = vi.fn().mockRejectedValue(new ApiError("Revoked", 403));
+    const api = { load: async () => projection, execute, receipt: vi.fn() };
+    let hook: ReturnType<typeof useNccqPreparation>;
+    let root: ReactTestRenderer;
+    function Harness() { hook = useNccqPreparation("revoked-write", api); return null; }
+    await act(async () => { root = create(<Harness />); });
+    const [first] = projection.groups;
+    const edits = [edit(first)];
+    const command = { operation: "patch" as const, group_id: first.id, edits };
+    act(() => hook!.amend(first, edits));
+    await act(async () => hook!.submit(command));
+    expect(hook!.pending).toBeNull();
+    expect(hook!.projection).toBeUndefined();
+    expect(Object.values(hook!.buffer(first).edits)).toEqual(edits);
+    await act(async () => hook!.submit(command));
+    expect(execute).toHaveBeenCalledTimes(1);
+    act(() => root!.unmount());
+  });
+
+  it("disables all fill controls while keeping draft editing available", async () => {
+    const testGroup = group("a");
+    const onEdit = vi.fn();
+    const onFill = vi.fn();
+    let root: ReactTestRenderer;
+    await act(async () => {
+      root = create(<NccqGrid group={testGroup} edits={{}} disabled={false} fillDisabled automatic
+        undoAvailable={false} redoAvailable={false} onEdit={onEdit} onFill={onFill} onUndo={vi.fn()} onRedo={vi.fn()} />);
+    });
+    const buttons = root!.root.findAllByType("button");
+    const button = (label: string) => buttons.find(node => node.children.includes(label));
+    expect(button("Tự điền ô trống")?.props.disabled).toBe(true);
+    expect(button("Chọn NCC làm mốc dòng")?.props.disabled).toBe(true);
+    expect(button("Dán dữ liệu")?.props.disabled).toBe(false);
+    const first = root!.root.findAllByType("td").find(node => node.props["data-slot-id"] === testGroup.slots[0].id);
+    expect(first?.props["aria-readonly"]).toBe(false);
+    act(() => first?.props.onKeyDown({ key: "Delete", preventDefault: vi.fn() }));
+    expect(onEdit).toHaveBeenCalledWith([{
+      group_id: testGroup.id, line_id: testGroup.lines[0].id, slot_id: testGroup.slots[0].id,
+      expected_cell_sha256: testGroup.lines[0].cells[0].sha256, action: "clear",
+    }]);
+    expect(onFill).not.toHaveBeenCalled();
+    act(() => root!.unmount());
+  });
 });

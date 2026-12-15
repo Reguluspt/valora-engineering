@@ -71,6 +71,7 @@ interface Buffer {
   edits: Draft;
   undo: Draft[];
   redo: Draft[];
+  requiresReconcile?: boolean;
 }
 
 interface StoredState {
@@ -119,7 +120,7 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [retryAllowed, setRetryAllowed] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<"reload" | "reconcile" | null>(null);
   const loadSequence = useRef(0);
   const operationInFlight = useRef(false);
 
@@ -127,12 +128,15 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
     try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* use the in-memory copy */ }
   }, [storageKey]);
 
-  const reload = useCallback(async () => {
+  const loadProjection = useCallback(async () => {
     const sequence = ++loadSequence.current;
     setLoading(true);
     try {
       const response = await api.load();
-      if (sequence === loadSequence.current) setProjection(response);
+      if (sequence === loadSequence.current) {
+        setProjection(response);
+        return response;
+      }
     } catch (error) {
       if (sequence === loadSequence.current) {
         setProjection(undefined);
@@ -144,17 +148,28 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
   }, [api]);
 
   useEffect(() => {
-    void reload();
+    void loadProjection();
     return () => { loadSequence.current += 1; };
-  }, [reload]);
+  }, [loadProjection]);
   useEffect(() => persist(stored), [stored, persist]);
+
+  async function reload() {
+    const fresh = await loadProjection();
+    if (!conflict || !fresh?.token || !fresh.writable || stored.pending || operationInFlight.current) return;
+    if (Object.values(stored.buffers).some(buffer => Object.keys(buffer.edits).length > 0)) {
+      setConflict("reconcile");
+    } else {
+      setConflict(null);
+      setNotice("");
+    }
+  }
 
   const base = projection?.token?.proposal_revision.id ?? null;
   function amend(group: NccqGroup, edits: CellEdit[]) {
     if (!edits.length || stored.pending || !projection?.token || !projection.writable || conflict) return;
     setStored(previous => {
       const buffer = previous.buffers[group.id] ?? emptyBuffer(base);
-      if (buffer.base !== base) return previous;
+      if (buffer.base !== base || buffer.requiresReconcile) return previous;
       const next = { ...buffer.edits };
       for (const edit of edits) next[cellKey(edit)] = edit;
       return { ...previous, buffers: { ...previous.buffers, [group.id]: {
@@ -178,20 +193,20 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
 
   function reconcile(group: NccqGroup) {
     const buffer = stored.buffers[group.id];
-    if (!buffer || !projection?.token || stored.pending) return;
+    if (!buffer || !projection?.token || !projection.writable || loading || stored.pending || conflict === "reload") return;
     const next = reconcileBuffer(buffer, group, base);
     if (next === null) {
       setNotice("Một số ô đã đổi. Hãy kiểm tra giá đang lưu rồi bỏ bản nháp hoặc ghi lại thao tác cần giữ.");
       return;
     }
-    setConflict(false);
+    setConflict(null);
     setNotice("Đã đối chiếu bản nháp với phiên bản hiện tại.");
     setStored(previous => ({ ...previous, buffers: { ...previous.buffers, [group.id]: next } }));
   }
 
   function discard(group: NccqGroup) {
     if (stored.pending) return;
-    setConflict(false);
+    if (conflict === "reconcile") setConflict(null);
     setStored(previous => ({ ...previous, buffers: { ...previous.buffers, [group.id]: emptyBuffer(base) } }));
   }
 
@@ -202,9 +217,9 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
       return { pending: null, buffers };
     });
     setRetryAllowed(false);
-    setConflict(false);
+    setConflict(null);
     setNotice("Máy chủ đã ghi nhận yêu cầu.");
-    await reload();
+    await loadProjection();
   }
 
   async function send(command: Invocation) {
@@ -219,8 +234,15 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
     } catch (error) {
       if (error instanceof ApiError && [401, 403, 404, 409, 422].includes(error.status)
           && error.code !== "nccq_proposal_write_conflict") {
-        setConflict(error.status === 409);
-        setStored(previous => ({ ...previous, pending: null }));
+        if (error.status === 401 || error.status === 403 || error.status === 404) setProjection(undefined);
+        setConflict(error.status === 409 ? "reload" : null);
+        setStored(previous => {
+          if (error.status !== 409) return { ...previous, pending: null };
+          const buffers = Object.fromEntries(Object.entries(previous.buffers).map(([groupId, buffer]) => [
+            groupId, Object.keys(buffer.edits).length ? { ...buffer, requiresReconcile: true } : buffer,
+          ]));
+          return { pending: null, buffers };
+        });
       }
       setNotice(problem(error));
     } finally {
@@ -230,7 +252,9 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
   }
 
   async function submit(operation: Operation) {
-    if (!projection?.token || !projection.writable || stored.pending || operationInFlight.current || conflict) return;
+    if (loading || !projection?.token || !projection.writable || stored.pending || operationInFlight.current || conflict) return;
+    const buffer = operation.operation === "patch" ? stored.buffers[operation.group_id] : undefined;
+    if (buffer && (buffer.requiresReconcile || buffer.base !== base)) return;
     const command: Invocation = { ...operation, token: projection.token, contract_version: "nccq-proposal-v1", command_id: crypto.randomUUID() };
     const next = { ...stored, pending: command };
     persist(next);
@@ -254,7 +278,8 @@ export function useNccqPreparation(scope: string, api: NccqTransport) {
     finally { operationInFlight.current = false; setBusy(false); }
   }
 
-  return { projection, loading, busy, notice, pending: stored.pending, retryAllowed, conflict,
+  return { projection, loading, busy, notice, pending: stored.pending, retryAllowed, conflict: conflict !== null,
+    needsReload: conflict === "reload",
     reload, lookup, submit, amend, history, reconcile, discard,
     retry: () => stored.pending && retryAllowed ? send(stored.pending) : undefined,
     buffer: (group: NccqGroup) => stored.buffers[group.id] ?? emptyBuffer(base), base };
