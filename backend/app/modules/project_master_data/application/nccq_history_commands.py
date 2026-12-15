@@ -290,6 +290,9 @@ def _transition(owner, command, _receipt_id, now, storage):
             data = _values(previous_registry)
             previous_registry.status = "superseded"
             owner.ledger.update(previous_registry, data)
+            # Keep ORM-generated timestamps out of a batched status update;
+            # the ledger compares each flushed row to its own persisted values.
+            owner.db.flush()
             superseded = (_lineage(owner, previous_registry, "supersede", now),)
         data = _values(registry)
         registry.status = "active"

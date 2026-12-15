@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Response
 from psycopg import errors, sql
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -367,6 +367,23 @@ def test_ordinary_publication_and_supersession_serialize_with_proposal(prepared,
     assert premature.value.detail == {"error_code": "nccq_history_lifecycle_changed"}
     publish(review_request, history_change(factory, scope, version_id, review_session, "review_approve"))
     activation = history_change(factory, scope, version_id, review_session, "activate", **prior)
+    with factory() as db:
+        previous_registry_id = db.get(NccqHistoricalVersion, (*scope, old_id)).knowledge_version_id
+        candidate_registry_id = db.get(NccqHistoricalVersion, (*scope, version_id)).knowledge_version_id
+
+    def history_witness():
+        with factory() as db:
+            versions = db.execute(select(KnowledgeVersion.id, KnowledgeVersion.status, KnowledgeVersion.updated_at).where(
+                KnowledgeVersion.id.in_((previous_registry_id, candidate_registry_id))).order_by(KnowledgeVersion.id)).all()
+            receipts = db.scalars(select(NccqHistoryReceipt.id).filter_by(
+                organization_id=scope[0], project_id=scope[1]).order_by(NccqHistoryReceipt.id)).all()
+            events = db.scalars(select(KnowledgeLineage.id).where(
+                KnowledgeLineage.concrete_version_id.in_((old_id, version_id))).order_by(KnowledgeLineage.id)).all()
+            audits = db.scalars(select(AuditEvent.id).filter_by(
+                organization_id=scope[0], entity_id=scope[1], event_name="NccqHistoricalReuseRecorded").order_by(AuditEvent.id)).all()
+            return versions, receipts, events, audits
+
+    before_activation = history_witness()
 
     original_proposal_proof = ProposalLedger.prove_rows
 
@@ -382,24 +399,55 @@ def test_ordinary_publication_and_supersession_serialize_with_proposal(prepared,
     with factory() as reader:
         assert _active_stream(reader, scope[0], stream) == (origin.project_id, old_id)
         assert reader.scalar(select(NccqHistoryReceipt.id).filter_by(command_id=activation.command_id)) is None
+    assert history_witness() == before_activation
     pending = proposal_patch(prepare_nccq(factory, request, target.project_id, target.workbench_id, store), ["281"])
     before = witness(prepared)
     original_history_proof = HistoryLedger.prove_rows
+
+    def attempt_unregistered_write(ledger):
+        assert {str(values["status"]) for write, values in ledger.flushed if type(write.row) is KnowledgeVersion} == {
+            "active", "superseded",
+        }
+        ledger.db.execute(update(KnowledgeVersion).where(KnowledgeVersion.id == candidate_registry_id).values(status="candidate"))
+
+    with monkeypatch.context() as rejected:
+        rejected.setattr(HistoryLedger, "prove_rows", attempt_unregistered_write)
+        with pytest.raises(HTTPException) as extra_write:
+            publish(review_request, activation)
+    assert extra_write.value.detail == {"error_code": "price_work_write_unregistered"}
+    assert history_witness() == before_activation and witness(prepared) == before
 
     def activation_wins(ledger):
         with pytest.raises(HTTPException) as blocked:
             invoke(prepared, pending)
         assert blocked.value.detail == {"error_code": "nccq_proposal_write_conflict"}
+        assert history_witness() == before_activation
         original_history_proof(ledger)
 
-    with monkeypatch.context() as second:
-        second.setattr(HistoryLedger, "prove_rows", activation_wins)
-        activated = publish(review_request, activation)
+    registry_batches = []
+
+    def capture_registry_batch(_conn, _cursor, _statement, _params, context, _executemany):
+        statement = context.compiled.statement if context.compiled else None
+        if statement is not None and statement.is_update and statement.table is KnowledgeVersion.__table__:
+            registry_batches.append(len(context.compiled_parameters))
+
+    engine = prepared["ordinary"]
+    event.listen(engine, "before_cursor_execute", capture_registry_batch)
+    try:
+        with monkeypatch.context() as second:
+            second.setattr(HistoryLedger, "prove_rows", activation_wins)
+            activated = publish(review_request, activation)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_registry_batch)
+    assert registry_batches == [1, 1]
     with pytest.raises(HTTPException) as stale:
         invoke(prepared, pending)
     assert stale.value.detail == {"error_code": "nccq_proposal_token_changed"}
     assert witness(prepared) == before
+    after_activation = history_witness()
+    assert [len(new) - len(old) for old, new in zip(before_activation[1:], after_activation[1:], strict=True)] == [1, 2, 1]
     assert publish(review_request, activation) == {**activated, "replayed": True}
+    assert history_witness() == after_activation
     with factory() as db:
         old = db.get(NccqHistoricalVersion, (*scope, old_id))
         new = db.get(NccqHistoricalVersion, (*scope, version_id))
@@ -410,6 +458,10 @@ def test_ordinary_publication_and_supersession_serialize_with_proposal(prepared,
         receipt = _history_receipt(db, new)
         assert receipt.id == UUID(activated["receipt_id"]) and receipt.superseded_version_id == old_id
         assert receipt.actor_user_id == approver and receipt.session_id == review_session
+        audit = db.get(AuditEvent, receipt.audit_id)
+        assert (audit.organization_id, audit.entity_id, audit.actor_user_id, audit.event_name) == (
+            scope[0], scope[1], approver, "NccqHistoricalReuseRecorded",
+        )
         assert [db.get(KnowledgeLineage, UUID(key)).event_type for key in receipt.knowledge_lineage_ids] == [
             "nccq_activate", "nccq_supersede",
         ]
