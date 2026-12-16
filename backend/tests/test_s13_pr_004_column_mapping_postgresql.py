@@ -42,6 +42,7 @@ from app.modules.project_master_data.models import (
     User,
 )
 from tests.test_s13_pr_004_column_mapping import _propose, _seed
+from tests.test_rt_b2_migration_postgresql import isolate_empty_b2_successors
 
 
 def _postgres_engine_or_skip():
@@ -696,6 +697,7 @@ def test_postgresql_prior_head_upgrade_downgrade_upgrade_historical_parity():
             created_schema = True
             _use_historical_schema(connection, schema)
             Base.metadata.create_all(connection)
+            isolate_empty_b2_successors(connection, schema)
             operations = Operations(MigrationContext.configure(connection))
             inspector = inspect(connection)
             rt_a_targets = {*rt_a_tables, "project_asset_review_seals"}

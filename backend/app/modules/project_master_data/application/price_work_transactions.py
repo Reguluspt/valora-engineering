@@ -108,9 +108,16 @@ class RegisteredWrite:
 
 
 class _PriceWorkLedger:
-    def __init__(self, db: Session, operation: OwnerOperation):
+    def __init__(self, db: Session, operation: OwnerOperation, *, handoff=False):
         self.db = db
         self.operation = operation
+        self.allowed_inserts = _INSERTS.get(operation, set())
+        if handoff:
+            from app.modules.project_master_data.nccq_history_models import NccqReuseHandoff, NccqReuseHandoffItem
+
+            if operation is not OwnerOperation.CONFIRM:
+                unavailable("price_work_handoff_operation_invalid")
+            self.allowed_inserts = self.allowed_inserts | {NccqReuseHandoff, NccqReuseHandoffItem}
         self.transaction = db.get_transaction()
         self.pending: dict[int, RegisteredWrite] = {}
         self.flushed: list[tuple[RegisteredWrite, dict]] = []
@@ -132,7 +139,7 @@ class _PriceWorkLedger:
         self.pending[id(row)] = RegisteredWrite(row, action, initial, _values(row))
 
     def insert(self, row, *, add=True):
-        if type(row) not in _INSERTS[self.operation]:
+        if type(row) not in self.allowed_inserts:
             unavailable("price_work_write_unregistered")
         if add:
             self.db.add(row)
@@ -239,6 +246,7 @@ class _Owner:
     snapshot: AuthoritySnapshot
     ledger: _PriceWorkLedger
     origins: dict[UUID, AuthoritySnapshot]
+    history_projects: dict | None = None
 
     def check(self):
         if (self.db.get_transaction() is not self.ledger.transaction or self.ledger.ready
@@ -336,9 +344,11 @@ def _project_graph(db, org: UUID, target: UUID, required: tuple[tuple[UUID, UUID
 def owning_price_work(
     request: Request, project_id: UUID, token: PriceWorkAuthorityToken, operation: OwnerOperation,
     *, draft_locks: tuple[UUID, ...] = (), source_dependencies: tuple[tuple[UUID, UUID], ...] = (),
+    handoff=None,
 ):
     try:
-        with _open_guarded_case_session() as db, db.begin(), db.no_autoflush:
+        make_session = _open_guarded_case_session if handoff is None else handoff.session_factory
+        with make_session() as db, db.begin(), db.no_autoflush:
             conn = db.connection()
             if db.get_bind().dialect.name != "postgresql" or conn.get_isolation_level() != "READ COMMITTED":
                 unavailable("price_work_postgresql_required")
@@ -346,17 +356,34 @@ def owning_price_work(
             conn.exec_driver_sql("SET LOCAL statement_timeout = '20s'")
             auth = read_session(db, request)
             scope = (auth.organization_id, project_id)
+            required = frozenset({"workbench:edit"})
+            if handoff is not None:
+                from app.modules.project_master_data.application.supplier_group_authority import authorize_origins
+
+                required = handoff.permissions
+                auth = authorize(db, request, project_id, workbench_id=token.workbench_session_id, required=required,
+                                 exact=auth, mutation=True)
+                authorize_origins(db, request, auth, sorted(handoff.origins))
             integrated = operation in _PRICE_WORK_OPERATIONS
             needs_origin = operation in {OwnerOperation.SOURCE, OwnerOperation.SELECTION, OwnerOperation.CONFIRM}
             projects = (_project_graph(db, scope[0], project_id, source_dependencies, request, auth)
                         if needs_origin else (project_id,))
             declarations = {project: declare_inputs(db, (scope[0], project)) for project in projects}
             inputs = declarations[project_id]
-            for project in projects:
-                if lock_case_project(db, organization_id=scope[0], project_id=project) is None:
-                    unavailable("price_work_project_unavailable", 404)
+            history_projects = None
+            if handoff is None:
+                for project in projects:
+                    if lock_case_project(db, organization_id=scope[0], project_id=project) is None:
+                        unavailable("price_work_project_unavailable", 404)
+            else:
+                from app.modules.project_master_data.application.nccq_history_transactions import lock_projects
+
+                if set(projects).intersection(handoff.origins):
+                    unavailable("nccq_historical_and_independent_origins_overlap")
+                history_projects = lock_projects(db, scope[0], (*projects, *handoff.origins))
             actor = authorize(db, request, project_id, workbench_id=token.workbench_session_id,
-                              required=frozenset({"workbench:edit"}), exact=auth, lock=True, mutation=True)
+                              required=required, exact=auth, lock=True, mutation=True,
+                              lock_organization_exclusive=handoff is not None)
             for project in projects:
                 if project != project_id:
                     authorize(db, request, project, workbench_id=None, required=READ_PERMISSION, exact=actor)
@@ -377,13 +404,15 @@ def owning_price_work(
                 snapshots[project] = previous
             snapshot = snapshots.pop(project_id)
             state = states.pop(project_id)
-            ledger = _PriceWorkLedger(db, operation)
-            owner = _Owner(db, actor, inputs, snapshot, ledger, snapshots)
+            if handoff is not None:
+                handoff.hold(db, request, actor, snapshot, history_projects)
+            ledger = _PriceWorkLedger(db, operation, handoff=handoff is not None)
+            owner = _Owner(db, actor, inputs, snapshot, ledger, snapshots, history_projects)
             db.info[_Owner] = owner
             yield owner
             ledger.prove_rows()
             if authorize(db, request, project_id, workbench_id=token.workbench_session_id,
-                         required=frozenset({"workbench:edit"}), exact=actor, mutation=True) != actor:
+                         required=required, exact=actor, mutation=True) != actor:
                 unavailable("price_work_final_authority_changed")
             expected_inputs, expected_state = _expected_after(owner, state)
             if declare_inputs(db, scope) != expected_inputs:
@@ -403,6 +432,8 @@ def owning_price_work(
                         db, read_authority(db, declaration), declaration, integrated=True
                     ) != before:
                         unavailable("price_work_final_authority_changed")
+            if handoff is not None:
+                handoff.finish(db, request, actor, after, history_projects)
             ledger.ready = True
     except StaleDataError:
         unavailable("price_work_write_conflict")

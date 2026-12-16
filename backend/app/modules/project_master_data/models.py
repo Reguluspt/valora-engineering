@@ -2656,6 +2656,7 @@ class KnowledgeType(str, enum.Enum):
     TECHNICAL_SPEC = "technical_spec"
     QUOTE_BATCH = "quote_batch"
     APPRAISED_PRICE = "appraised_price"
+    HISTORICAL_SUPPLIER_PRICE = "historical_supplier_price"
 
 
 class TechnicalSpecification(Base, UUIDMixin, TimestampMixin):
@@ -4645,3 +4646,5 @@ from app.modules.project_master_data.price_work_models import (  # noqa: E402, F
 )
 
 from app.modules.project_master_data.supplier_group_models import GROUP_FACTS as GROUP_FACTS  # noqa: E402
+from app.modules.project_master_data.nccq_history_models import HISTORY_FACTS as HISTORY_FACTS  # noqa: E402
+from app.modules.project_master_data.nccq_proposal_models import PROPOSAL_FACTS as PROPOSAL_FACTS  # noqa: E402

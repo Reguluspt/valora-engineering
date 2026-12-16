@@ -21,6 +21,7 @@ from app.modules.project_master_data.price_work_models import (
 )
 from tests.test_rt_a2_cutover_postgresql import _a3_guard, _verify_a3_connection, roles as _roles
 from tests.rt_b1_pg_lanes import A3, B1, lane
+from tests.rt_b2_pg_lanes import B2, predecessor_migration_bytes, verify_predecessor_prefix
 
 roles = _roles
 
@@ -90,13 +91,17 @@ def migration_scripts(tmp_path_factory):
     config.set_main_option("script_location", str(source))
     if lane() is not None:
         assert lane() == "a3"
+        verify_predecessor_prefix()
         original = ScriptDirectory.from_config(config)
-        assert original.get_heads() == [B1] and original.get_revision(B1).down_revision == A3
+        assert original.get_heads() == [B2]
+        assert original.get_revision(B2).down_revision == B1 and original.get_revision(B1).down_revision == A3
+        assert len(list(original.walk_revisions())) == 67
         prefix = tmp_path_factory.mktemp("rt-a3-alembic")
         scripts = [Path(step.path) for step in original.iterate_revisions(A3, "base")]
         assert len(scripts) == 65
         for script in scripts:
-            (prefix / script.name).write_bytes(script.read_bytes())
+            (prefix / script.name).write_bytes(predecessor_migration_bytes(script))
+        config.set_main_option("path_separator", "os")
         config.set_main_option("version_locations", str(prefix))
     scripts = ScriptDirectory.from_config(config)
     revision = scripts.get_revision(_SUCCESSOR)

@@ -27,6 +27,7 @@ ENV = "VALORA_RT_B1_LANE"
 SOURCE = Path(__file__).resolve().parents[2]
 MARKER = "VALORA-252-RT-B.1-GROUP-TRIO-FOUNDATION"
 WRITER = "rt_b1_q04_writer"
+B2_PREDECESSOR_RESOURCE = "B2_F_LOCAL"
 SUPPLIER_COLUMNS = ("id created_at updated_at row_version organization_id legal_name display_name tax_code address "
                     "province_id contact_name contact_phone contact_email reliability_score status "
                     "merged_into_supplier_id created_by updated_by")
@@ -59,6 +60,11 @@ def _bindings():
         ]
         return json.loads(os.environ["VALORA_RT_B1_BINDINGS"]), 55432
 
+    if _uses_b2_predecessors():
+        from tests.rt_b2_pg_lanes import bindings
+
+        return bindings()
+
     root = Path(os.environ["LOCALAPPDATA"]).resolve() / "VALORA_252_RT_B1_GROUP_TRIO"
     assert SOURCE == root / "worktree"
     from b1_resources import HOST, PORT, ROOT, control_id, verify_listener
@@ -71,13 +77,49 @@ def _bindings():
     return registry, port
 
 
+def _uses_b2_predecessors():
+    return (os.environ.get("GITHUB_ACTIONS") != "true"
+            and os.environ.get("VALORA_RT_B1_RESOURCE") == B2_PREDECESSOR_RESOURCE)
+
+
+def bootstrap_role(family):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return "sec001_bootstrap"
+    if _uses_b2_predecessors():
+        assert family == "rt_b1"
+        _bindings()
+        return "rt_b2_bootstrap"
+    return f"{family}_bootstrap"
+
+
+def _lane_database(wanted):
+    database, revision = LANES[wanted]
+    if _uses_b2_predecessors():
+        from tests.rt_b2_pg_lanes import PREDECESSORS
+
+        database = PREDECESSORS[wanted]
+    return database, revision
+
+
 def _passwords():
     if os.environ.get("GITHUB_ACTIONS") == "true":
         return {role: os.environ[f"VALORA_{role.upper()}_PASSWORD"] for role in ROLES}
+    if _uses_b2_predecessors():
+        from tests.rt_b2_pg_lanes import local_passwords
+
+        passwords = local_passwords()
+        return {role: passwords[role] for role in ROLES}
     return json.loads((SOURCE.parent / "credentials" / "cluster.json").read_text(encoding="utf-8"))
 
 
 def _verify(dbapi, registry, port, database, role, revision):
+    if _uses_b2_predecessors():
+        from tests.rt_b2_pg_lanes import PREDECESSORS, verify_connection
+
+        assert database in PREDECESSORS.values()
+        assert role in ROLES or (role == WRITER and database == PREDECESSORS["candidate"])
+        verify_connection(dbapi, registry, port, database, role, revision)
+        return
     with dbapi.cursor() as cursor:
         cursor.execute("""SELECT current_database(), current_user, session_user, host(inet_server_addr()),
                inet_server_port(), oid, shobj_description(oid, 'pg_database'), pg_postmaster_start_time()::text,
@@ -101,7 +143,7 @@ def _verify(dbapi, registry, port, database, role, revision):
 def guarded_engine(base, wanted, *, role=None, revision=None):
     from sqlalchemy.engine import URL
 
-    database, expected = LANES[wanted]
+    database, expected = _lane_database(wanted)
     registry, port = _bindings()
     role = role or ROLES[0]
     assert role in ROLES and lane() == wanted
@@ -122,7 +164,7 @@ def guarded_engine(base, wanted, *, role=None, revision=None):
 def check_base(engine):
     requested = lane()
     registry, port = _bindings()
-    database, revision = LANES[requested]
+    database, revision = _lane_database(requested)
     url = engine.url
     assert (url.host, url.port, url.database, url.username, url.password) == (
         "127.0.0.1", port, database, ROLES[0], _passwords()[ROLES[0]],
@@ -154,7 +196,7 @@ def supplier_writer(case, operation):
     assert lane() == "candidate"
     base = case["migrator"]
     registry, port = _bindings()
-    database, revision = LANES["candidate"]
+    database, revision = _lane_database("candidate")
     related = [("suppliers", "SELECT", SUPPLIER_COLUMNS), ("audit_events", "INSERT", AUDIT_APPEND)]
     privileges = {
         "create": related + [("suppliers", "INSERT", SUPPLIER_COLUMNS)],
