@@ -205,7 +205,8 @@ export function NccqGrid({ group, edits, disabled, fillDisabled = disabled, auto
           <TableHeaderCell>STT</TableHeaderCell><TableHeaderCell>Tài sản</TableHeaderCell>
           <TableHeaderCell>Thông số</TableHeaderCell><TableHeaderCell>ĐVT</TableHeaderCell>
           <TableHeaderCell>Số lượng</TableHeaderCell><TableHeaderCell>Đơn giá TĐG</TableHeaderCell>
-          {group.slots.map(slot => <TableHeaderCell key={slot.id}>{slot.name}</TableHeaderCell>)}
+          {group.slots.map(slot => <TableHeaderCell key={slot.id} className="nccq-issuer-heading" title={slot.name}
+            aria-label={slot.display_name || `${slot.name} (chưa có tên ngắn)`}>{slot.display_name}</TableHeaderCell>)}
         </TableRow></TableHeader>
         <TableBody>{group.lines.map((line, row) => <TableRow key={line.id}>
           {[row + 1, line.name, line.specification, line.unit, line.quantity, line.working_price].map((value, index) =>

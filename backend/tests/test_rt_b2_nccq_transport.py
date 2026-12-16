@@ -75,6 +75,10 @@ def test_nccq_transport_enforces_auth_csrf_scope_and_exact_receipt(scenario):
         preparation = loaded.json()
         assert preparation["readiness"] == "HOLD" and preparation["writable"] and preparation["actual_coverage"] == 0
         assert len(preparation["groups"][0]["lines"]) == 3
+        slots = preparation["groups"][0]["slots"]
+        assert {(slot["name"], slot["display_name"]) for slot in slots} == {
+            (f"Synthetic historical issuer {index}", f"Synthetic materials {index}") for index in range(1, 4)
+        }
         patch = proposal_patch(preparation, [str(251 + index) for index in range(9)])
         destination = f"{path}/proposals"
         assert client.post(destination, headers=headers, json=patch).status_code == 403

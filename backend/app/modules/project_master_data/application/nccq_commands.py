@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
+from sqlalchemy import select
 
 from app.core.audit import sanitize_payload
 from app.db.mixins import utc_now
@@ -30,7 +31,18 @@ def prepare_nccq(session_factory, request, project_id: UUID, workbench_session_i
                 raise
             reason = conflict.detail.get("error_code") if isinstance(conflict.detail, dict) else "nccq_preparation_held"
             return {"readiness": "HOLD", "reason": reason, "groups": [], "actual_coverage": 0}
-        return {**projection(authority), "writable": PROJECT_EDIT <= _permissions(actor)}
+        prepared = projection(authority)
+        slots = [slot for group in prepared["groups"] for slot in group["slots"]]
+        names = {
+            str(issuer_id): (display_name or "").strip() or None
+            for issuer_id, display_name in db.execute(select(Supplier.id, Supplier.display_name).where(
+                Supplier.organization_id == actor.organization_id,
+                Supplier.id.in_({UUID(slot["issuer_id"]) for slot in slots}),
+            ))
+        }
+        for slot in slots:
+            slot["display_name"] = names.get(slot["issuer_id"])
+        return {**prepared, "writable": PROJECT_EDIT <= _permissions(actor)}
 
 
 def _permissions(actor):

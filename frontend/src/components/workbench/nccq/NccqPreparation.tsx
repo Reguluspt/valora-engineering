@@ -57,6 +57,8 @@ export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransp
           {group.slots.map(slot => <Card key={slot.id} size="small"><CardHeader header={<strong>{slot.name}</strong>}
             description="Nhà cung cấp của nhóm" /></Card>)}
         </div>
+        {group.slots.some(slot => !slot.display_name) && <MessageBar title="Thiếu tên ngắn nhà cung cấp"
+          message="Tiêu đề cột tương ứng được để trống. Xem tên pháp lý trên thẻ nhà cung cấp theo cùng thứ tự." tone="warning" />}
         <div className="nccq-section-heading">
           <h3>Bảng tổng hợp giá đề xuất</h3>
           <div className="nccq-actions" role="group" aria-label="Chế độ nhập giá">

@@ -597,6 +597,7 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
         groups = []
         if split:
             extra = [Supplier(organization_id=org.id, legal_name=f"Synthetic second group issuer {index}",
+                              display_name=f"Synthetic trees {index + 1}",
                               tax_code=uuid4().hex, status="active", created_by=actor.id) for index in range(3)]
             db.add_all(extra)
             db.commit()
@@ -793,6 +794,7 @@ def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
         request, password = authenticated_request(db, entry)
         for counter, amount in enumerate(("100", "101", "102"), 1):
             supplier = Supplier(organization_id=org_id, legal_name=f"Synthetic historical issuer {counter}", tax_code=uuid4().hex,
+                                display_name=f"Synthetic materials {counter}",
                                 status="active", created_by=entry["user"].id)
             db.add(supplier)
             db.commit()

@@ -28,7 +28,7 @@ export interface NccqLine {
 export interface NccqGroup {
   id: string;
   name: string;
-  slots: { id: string; issuer_id: string; name: string }[];
+  slots: { id: string; issuer_id: string; name: string; display_name: string | null }[];
   lines: NccqLine[];
 }
 

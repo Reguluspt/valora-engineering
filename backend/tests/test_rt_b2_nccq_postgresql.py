@@ -572,6 +572,9 @@ def test_nccq_replaced_b1_issuer_cannot_inherit_the_previous_proposal(prepared, 
     supplier_group_commands.execute_group_trio(request, target.project_id, command)
     next_view = prepare_nccq(factory, request, target.project_id, target.workbench_id, store)
     assert next_view["readiness"] == "HOLD"
+    assert next_view["groups"][0]["slots"][0] == {
+        "id": slot["slot_id"], "issuer_id": str(replacement_id), "name": "Synthetic B1 replacement issuer", "display_name": None,
+    }
     for index, line in enumerate(next_view["groups"][0]["lines"]):
         changed, *unaffected = line["cells"]
         assert changed["supplier_id"] == str(replacement_id) and changed["slot_id"] == slot["slot_id"]

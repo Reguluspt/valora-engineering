@@ -40,6 +40,7 @@
 .nccq-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--valora-space-sm); }
 .nccq-scroll { overflow: auto; border: 1px solid var(--valora-color-border-default); }
 .nccq-scroll table { min-width: 100%; }
+.nccq-issuer-heading { overflow-wrap: anywhere; }
 .nccq-price { border-inline-start: 1px solid var(--valora-color-border-subtle); }
 .nccq-price[aria-selected="true"] { background: var(--valora-color-surface-selected); }
 .nccq-price:focus-visible { outline: 2px solid var(--valora-color-border-focus); outline-offset: -2px; }

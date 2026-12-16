@@ -1,4 +1,5 @@
 import { webcrypto } from "node:crypto";
+import { TableHeaderCell } from "@fluentui/react-components";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../../api/client";
@@ -6,7 +7,8 @@ import { NccqGrid } from "../NccqGrid";
 import { useNccqPreparation, type CellEdit, type NccqGroup, type NccqProjection } from "../useNccqPreparation";
 
 function group(id: string): NccqGroup {
-  const slots = ["first", "second", "third"].map(issuer => ({ id: `${id}-${issuer}`, issuer_id: issuer, name: issuer }));
+  const slots = ["first", "second", "third"].map(issuer => ({ id: `${id}-${issuer}`, issuer_id: issuer,
+    name: `Tên pháp lý ${issuer}`, display_name: issuer === "third" ? null : issuer }));
   const line = { id: `${id}-line`, name: "Tài sản thử", specification: "Thông số", unit: "cái", quantity: "1", working_price: "100" };
   return { id, name: `Nhóm ${id}`, slots, lines: [{ ...line, cells: slots.map(slot => ({
     slot_id: slot.id, supplier_id: slot.issuer_id, state: "EMPTY", amount_vnd: null, sha256: `digest-${slot.id}`, fillable: true,
@@ -35,6 +37,10 @@ describe("NCCQ preparation", () => {
     expect(grid.props.disabled).toBe(true);
     expect(grid.props.group.slots.map((slot: { id: string }) => slot.id)).toEqual(["a-first", "a-second", "a-third"]);
     expect(grid.props.group.lines[0].working_price).toBe("100");
+    const headers = root!.root.findAllByType(TableHeaderCell).slice(-3);
+    expect(headers.map(header => header.props.children)).toEqual(["first", "second", null]);
+    expect(headers.map(header => header.props.title)).toEqual(viewerGroup.slots.map(slot => slot.name));
+    expect(headers[2].props["aria-label"]).toBe("Tên pháp lý third (chưa có tên ngắn)");
     const hostCells = root!.root.findAllByType("td");
     expect(hostCells).toHaveLength(9);
     expect(hostCells.every(node => node.props["aria-readonly"] === true || node.props["aria-readonly"] === "true")).toBe(true);
