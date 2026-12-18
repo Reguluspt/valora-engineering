@@ -1,18 +1,13 @@
 ---
 name: valora-high-risk-gate-review
-description: Execute a Valora High, Product or Security gate review on one frozen candidate with independent reviews and exact SHA evidence.
+description: Dispatch and verify independent native A/B review on one frozen Valora High, Product or Security candidate, then record the PM Gate verdict.
 ---
 
-# High risk review
+# High-risk Gate Review
 
-Under live CODEX and the assigned contract:
+1. Verify live authority, Local Saturation, frozen base/HEAD/tree and the explicit path/hash manifest. Check the required CI and review order for the task. Use equivalent immutable source and raw evidence for both reviewers.
+2. Verify the exact available reviewer models and permission route under [CODEX §10.1](../../../CODEX.md#101-responsibilities) and the [native reviewer preflight](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#native-reviewer-permission-preflight-po-decision-2026-12-02). Start separate native sessions, honor actual consent and preserve authorized tool autonomy. Provide each reviewer the whole candidate assignment and keep conclusions independent. Checkpoint the session/window, model, permission route, HEAD/tree and evidence locations. Hand off monitoring under [GOV-01](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification).
+3. At resume verify actual substantive native finals and before/after integrity. Missing or empty final, unavailable required model or wrong identity leaves INCOMPLETE. Keep a valid review on the same HEAD and continue only the missing review. Group duplicate causes after collection and retain the original findings from each lane. Adjudicate material findings with evidence.
+4. Require exact-head CI SUCCESS, applicable local checks and zero unresolved material findings before Gate PASS. If a correction changes HEAD, renew required review and CI. Record PASS, PASS WITH REQUIRED FIXES, FAIL or INCOMPLETE under the [Gate checklist](../../../docs/templates/VALORA_GATE_REVIEW_CHECKLIST.md).
 
-HIGH risk → freeze ONE HEAD → two independent read-only reviewers → SAME exact HEAD → exact-head CI SUCCESS → Gate Owner independent review → expected-head guarded Ready/merge → squash merge → exact-main postmerge certification.
-
-Give reviewers the exact SHA, changed-file/hash manifest, scoped authority and necessary evidence. Query live provider model lists. Apply [CODEX §10.1 reviewer autonomy](../../../CODEX.md#101-responsibilities) and the [PM playbook](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#agy-153-reviewer-b-preflight-and-dispatch): A and B may choose necessary authorized tools, including shell, Git, web, MCP and disposable tests. Do not add routine tool-denial canaries or repetitive project-level approvals; use supported scoped approvals where available and honor actual platform consent. Protect official source and release state. Use the PM playbook's compact responsibility prompt and lightweight native permission check, not extra PM sandboxes. Dispatch independent native windows/sessions and hand monitoring to PO under [the operating protocol](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification); resume on PO notification and verify actual terminal evidence. Missing or empty required native final is INCOMPLETE, never PASS; retain any valid completed reviewer on the same HEAD. Adjudicate findings as VALID, INVALID, DUPLICATE, OUT_OF_SCOPE or ADVISORY with evidence; fix valid findings.
-
-Any changed reviewed HEAD invalidates the prior candidate reviews and CI. Freeze a new candidate and obtain required evidence again. A successful parent commit cannot certify it.
-
-Ready/merge require the current task's explicit integration authorization. Recheck live PR HEAD against the reviewed expected HEAD immediately before any state transition; stop on mismatch. Use GitHub's expected-head guard for the authorized squash merge. Capture merge SHA and require CI SUCCESS on that exact main SHA before certification. Never infer permission to merge from this reusable skill.
-
-Memory is non-authoritative; apply the [profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md).
+Stop at the Gate verdict. Preserve Draft on an incomplete or unauthorized transition. For authorized integration only, use [integration closeout](../valora-integration-closeout/SKILL.md).

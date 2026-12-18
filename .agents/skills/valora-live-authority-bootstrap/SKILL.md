@@ -1,23 +1,26 @@
 ---
 name: valora-live-authority-bootstrap
-description: Verify live Valora main, CODEX, exact CI and task authority before implementation, handoff or memory recall.
+description: Verify live baseline, CODEX, exact CI, accepted task authority and assigned worktree before a material Valora action.
 ---
 
 # Live authority bootstrap
 
-Fetch origin from the assigned checkout. Verify live main, task branch HEAD and CODEX blob against the current task contract; read relevant CODEX sections from that verified baseline. Inspect the assigned Issue/PR live, and verify CI's head SHA, completion and SUCCESS for the exact claimed baseline. Chat, handoff and OpenViking cannot certify any current state. Stop on a material authority or baseline mismatch.
+1. Identify the contracted action and recorded baseline, and inspect the assigned worktree, branch, Git common dir, HEAD/tree, status and bound resources. Compare to the approved task and read applicable CODEX sections from the verified baseline.
+2. Fetch origin. Verify live main SHA, CODEX blob and CI head, attempt, completion and SUCCESS. Separately verify the execution baseline if the contract names one. CI from a parent or another attempt cannot certify the required SHA.
+3. Check the accepted PO decision and the applicable Issue/PR/gate. A task without a required Issue records the reason. A missing ticket mandated by the contract blocks that action. Verify permission for the next write, dispatch or Gate transition.
+4. Compare live facts to the checkpoint and contract. Report mismatches and block dependent work until reconciled under existing authority.
 
-Before recall or work, output:
+Return:
 
 ```text
 PROJECT AUTHORITY READY: YES/NO
-live main:
-CODEX blob:
-exact-main CI:
-current gate:
-active task:
-conflicts:
-next authorized action:
+Live main / CODEX blob:
+Exact-main CI (run / attempt / SHA / result):
+Assigned baseline and exact CI, if different:
+Task / Issue or disposition / PR / gate:
+Worktree / common dir / branch / HEAD / tree / status:
+Authority / bound resources / conflicts:
+Next authorized action:
 ```
 
-Use the [operating profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) only after this bootstrap. Preserve CODEX precedence and the current task's allowed scope. Read only needed authority; do not reconstruct history.
+When called by [session bootstrap](../valora-session-bootstrap/SKILL.md), return this record to the caller. When called alone, display it. Use the [OpenViking profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) after live verification if needed.

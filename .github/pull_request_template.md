@@ -1,23 +1,34 @@
 # Pull Request
 
-## Summary
+## Scope and authority
 
-Describe the change.
+- Task ID, risk, contract version and PO decision:
+- Sprint or governance slice:
+- Design or governing source:
+- Implemented scope and exclusions:
+- Changed-path manifest:
+- ADR needed:
 
-## Sprint
+## Candidate identity
 
-- [ ] Sprint 0
-- [ ] Sprint 1+
-- [ ] Other
+- Certified baseline branch/SHA and baseline CI:
+- Certified predecessor:
+- Frozen HEAD/tree:
 
-## Design reference
+## Evidence
 
-Link to the exact Design Book file/section used.
+- Local checks and evidence links (T0/T1/T2/required T3):
+- Local Saturation and First Push Maturity:
+- Early Push Exception and four required fields, if applicable:
+- Exact-head CI run/attempt/status:
+- Independent review identities, results and findings, when required:
+- Known limitations, unobserved/skipped checks and reason:
+- Gate verdict and separate integration authorization:
 
 ## Checklist
 
-- [ ] Does not implement out-of-scope domain logic.
-- [ ] Tests added/updated.
-- [ ] No secrets committed.
-- [ ] Tenant/security implications considered.
-- [ ] ADR added if needed.
+- [ ] Changes fit the task's approved scope.
+- [ ] Required checks passed, or task-backed N/A is recorded.
+- [ ] Tenant, security, audit and data implications addressed as applicable.
+- [ ] Evidence links are accessible to authorized reviewers. Omit secrets, raw transcripts and private local paths.
+- [ ] Draft stays in place until the [integration gate](https://github.com/Reguluspt/valora-engineering/blob/main/docs/templates/VALORA_GATE_REVIEW_CHECKLIST.md#8-pre-integration-live-check) and PO authorization are satisfied.

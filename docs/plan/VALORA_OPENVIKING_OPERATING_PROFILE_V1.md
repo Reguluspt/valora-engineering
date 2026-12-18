@@ -33,7 +33,7 @@ Live GitHub/repository, relevant CODEX, accepted scoped ADR and current task aut
 
 Keep native local skill discovery available. Loading a relevant local skill is distinct from semantic memory recall or transcript capture. Do not enable global automatic recall/capture for this profile.
 
-Every Dev/Codex handoff carries the compact [policy block](#mcp-usage-block); actual MCP recall remains OPTIONAL. The full profile need not be read when MCP is not being used, debugged or persisted. Carrying compact policy alone requires no retrieval. Dated installed-integration observations below remain historical evidence, not claims that this task changed or certified an active environment.
+Both direct delivery and Dev/Codex handoff carry the compact [policy block](#mcp-usage-block). Actual MCP recall remains optional. The full profile need not be read when MCP is not being used, debugged or persisted. Carrying compact policy alone requires no retrieval. Dated installed-integration observations below remain historical evidence, not claims that this task changed or certified an active environment.
 
 ## Installed integration discovery
 
@@ -104,13 +104,14 @@ Canonical sources are committed native Codex skills; they neither depend on nor 
 | --- | --- | --- |
 | valora-session-bootstrap | [SKILL.md](../../.agents/skills/valora-session-bootstrap/SKILL.md) | Compact session startup under V2; delegates live-state checks to live-authority bootstrap |
 | valora-live-authority-bootstrap | [SKILL.md](../../.agents/skills/valora-live-authority-bootstrap/SKILL.md) | Live fetch, authority, exact CI/task and readiness |
-| valora-dev-handoff | [SKILL.md](../../.agents/skills/valora-dev-handoff/SKILL.md) | Mandatory CODEX MODEL block on every Dev prompt |
+| valora-dev-handoff | [SKILL.md](../../.agents/skills/valora-dev-handoff/SKILL.md) | Direct contract validation and complete model-prefixed Dev transfer |
 | valora-worktree-resume | [SKILL.md](../../.agents/skills/valora-worktree-resume/SKILL.md) | Read-only inspection, live verification and reviewed checkpoint |
-| valora-high-risk-gate-review | [SKILL.md](../../.agents/skills/valora-high-risk-gate-review/SKILL.md) | Frozen HEAD, independent gates and guarded integration |
+| valora-high-risk-gate-review | [SKILL.md](../../.agents/skills/valora-high-risk-gate-review/SKILL.md) | Frozen HEAD, independent reviews and Gate decision |
+| valora-session-handoff | [SKILL.md](../../.agents/skills/valora-session-handoff/SKILL.md) | Task-local checkpoints and session continuity without MCP |
 | valora-postgresql-proof | [SKILL.md](../../.agents/skills/valora-postgresql-proof/SKILL.md) | Real DB concurrency, migration, tenant and atomic proof |
 | valora-integration-closeout | [SKILL.md](../../.agents/skills/valora-integration-closeout/SKILL.md) | Exact-main certification and next authorized slice |
 
-Every Dev/Codex handoff, including tiny continuation, reviewer/evidence/CI corrections and acceptance reconciliation, must BEGIN with `CODEX MODEL`, exact `Model`, `Reasoning`, `Selection reason` and `Escalation`. Missing routing is INVALID; vague agent labels do not substitute. The handoff skill defines the full block and routing guidance.
+Carry the compact MCP policy in the direct contract or complete handoff on every delivery, including corrections and resumption. Same-session delivery records model routing in the contract. A transfer begins with `CODEX MODEL` and the full fields in the Dev handoff skill. Checkpoint data, dispatch identities and live task evidence belong in the authorized task-local store. Session continuity uses that store and live rebaseline even if MCP is unavailable.
 
 Optional future external registration requires the actual `add_skill` tool or `ov skills add` to become available. Validate canonical frontmatter, check each target for collision, register the exact reviewed SKILL.md content, then list/find/read each registered skill and compare retrieved content against Git. Confirm before replacing existing user/shared skills. Keep Git sources usable without the server; do not store volatile evidence as memory. This optional procedure is not a profile prerequisite.
 

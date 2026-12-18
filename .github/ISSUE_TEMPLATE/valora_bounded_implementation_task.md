@@ -14,11 +14,14 @@ assignees: ""
 
 Handoff state: `AUTHORIZED | HANDOFF PREPARED | HANDOFF DELIVERED | IN DEVELOPMENT | CANDIDATE READY | GATE REVIEW`.
 
-Every new Dev/Codex assignment requires appropriate GitHub Issue/PR handoff evidence AND a complete copy/paste-ready Codex prompt delivered to the Product Owner under `.agents/skills/valora-dev-handoff/SKILL.md`. Preserve the populated CODEX MODEL block, bootstrap, compact OpenViking policy and all stricter existing rules. An Issue alone does not mean Codex received work. IN DEVELOPMENT only after the PO sends the prompt OR live candidate execution clearly appears.
+Record delivery according to the [operating protocol](https://github.com/Reguluspt/valora-engineering/blob/main/docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states) and the [Dev handoff skill](https://github.com/Reguluspt/valora-engineering/blob/main/.agents/skills/valora-dev-handoff/SKILL.md).
 
-- GitHub handoff evidence: <link>
-- Complete Codex prompt delivered to PO: <delivery evidence>
-- PO sent prompt / live candidate execution: <evidence or PENDING>
+- Source PO decision and contract version: <reference>
+- Delivery mode: `DIRECT | TRANSFER`
+- Recipient acknowledgement and readiness: <receipt or PENDING>
+- New assignment transferred to another session or recipient: <GitHub handoff evidence and complete model-prefixed prompt delivered to PO, or N/A>
+- Continuing after transfer: <existing task and verified checkpoint, or N/A>
+- Execution evidence: <artifact or PENDING>
 
 CANDIDATE READY requires frozen HEAD, mandatory checks, required reviews/adjudication and exact-head CI SUCCESS; GATE REVIEW means Gate Owner inspection, not certification.
 
@@ -209,7 +212,7 @@ Skips are skips, never PASS.
 
 ### Async CI / blocker record
 
-Apply [PO-owned monitoring and resume](../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to CI and native reviews: record exact dispatch identity, pending state, evidence/result paths and next action; give PO the monitoring handoff and end the turn. Resume on PO notification and verify actual terminal evidence. No default watcher, polling or blind rerun.
+Apply [PO-owned monitoring and resume](https://github.com/Reguluspt/valora-engineering/blob/main/docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to CI and native reviews: record exact dispatch identity, pending state, evidence/result paths and next action; give PO the monitoring handoff and end the turn. Resume on PO notification and verify actual terminal evidence. No default watcher, polling or blind rerun.
 
 Use `docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md` / CI failure taxonomy:
 
@@ -281,7 +284,7 @@ Certification does **not** mean:
 
 ## Delivery metrics
 
-Use `docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md` / Delivery metrics. Record evidence rather than estimated savings:
+Use [Delivery metrics](https://github.com/Reguluspt/valora-engineering/blob/main/docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#19-delivery-metrics). Link measured model/cost and task-private evidence without publishing raw transcripts or provider credentials:
 
 ```text
 PO authorization → first local candidate (timestamps / elapsed):

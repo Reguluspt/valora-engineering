@@ -9,7 +9,7 @@ Use this checklist when a Dev/Codex handoff reports `READY FOR GATE REVIEW: YES`
 
 - [ ] Rebaseline live repository before review.
 - [ ] `PROJECT AUTHORITY READY: YES`.
-- [ ] Current task/Issue is still authorized.
+- [ ] Current task/Issue is still authorized. Record the PO decision, contract version, delivery mode and receipt.
 - [ ] Product/domain authority has not changed since candidate freeze.
 - [ ] Current `main` / prerequisite state does not invalidate this candidate.
 - [ ] No missing prerequisite or conflicting accepted ADR/decision.
@@ -24,9 +24,10 @@ Record:
 Task:
 Issue:
 PR:
-Base SHA:
-Frozen candidate HEAD:
+Base SHA / exact baseline CI:
+Frozen candidate HEAD / tree:
 Live PR HEAD:
+Changed-path manifest / hash:
 ```
 
 - [ ] Live PR HEAD equals the frozen candidate HEAD exactly.
@@ -52,7 +53,7 @@ None | <evidence-backed disposition>
 
 ## 4. Acceptance / behavior
 
-- [ ] Every task-specific acceptance criterion has direct evidence.
+- [ ] Every task-specific acceptance criterion links to direct evidence and limitations for this HEAD/tree.
 - [ ] Required negative cases are covered.
 - [ ] Human approval/domain-command gates remain intact where applicable.
 - [ ] Tenant/RBAC/security/audit/idempotency invariants remain intact where applicable.
@@ -65,10 +66,11 @@ Risk tier: `Low | Medium | High/Product/Security`
 
 Required review count / type: `<...>`
 
-- [ ] All required independent reviews exist, with substantive native finals, exact session/candidate identity and evidence integrity verified after the PO monitoring handoff.
+- [ ] All required independent reviews exist, with substantive native finals, exact session/model/permission and candidate identity, and verified source/evidence integrity before and after review.
+- [ ] Each reviewer had a separate native session and equivalent candidate evidence. Advisory subagents and PM/QA notes do not count as independent reviewer finals.
 - [ ] Required reviewers inspected the same exact frozen HEAD.
 - [ ] Reviewer packets named base/HEAD, scope, authority and evidence.
-- [ ] Findings were adjudicated as `VALID`, `INVALID`, `DUPLICATE`, `OUT_OF_SCOPE` or `ADVISORY`.
+- [ ] Findings were adjudicated as `VALID`, `INVALID`, `DUPLICATE`, `OUT_OF_SCOPE` or `ADVISORY`. Group the same cause once and keep each independently sourced final and disposition.
 - [ ] All material `VALID` findings are fixed.
 - [ ] Unresolved material findings = `0`.
 - [ ] If a material fix changed HEAD, required reviews were renewed.
@@ -132,7 +134,7 @@ Immediately before any Ready/merge transition:
 - [ ] Task explicitly authorizes Gate Owner integration.
 - [ ] No new authority/baseline conflict appeared.
 
-Expected head for merge:
+A PASS candidate stays Draft while separate PO integration authority is pending. Expected head for merge:
 
 ```text
 <40-character SHA>

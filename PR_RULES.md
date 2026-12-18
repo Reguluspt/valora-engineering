@@ -40,6 +40,11 @@ Scope implemented:
 Files changed:
 Tests run:
 Known limitations:
+Certified base, exact-base CI and predecessor:
+Task authority and delivery record:
+Frozen HEAD/tree, risk and changed-path manifest:
+Local Saturation / Early Push Exception:
+Exact-head CI, independent reviews and Gate verdict:
 ADR needed: yes/no
 ```
 
@@ -135,21 +140,26 @@ Audit result should be one of:
 
 ```text
 PASS
-PASS WITH FIXES
+PASS WITH REQUIRED FIXES
 FAIL
+INCOMPLETE
 ```
 
 ### PASS
 
-Ready to merge.
+The applicable Gate accepted the evidence. Keep the PR Draft until the Gate Owner has explicit PO authorization and verifies the expected reviewed HEAD before advancing it.
 
-### PASS WITH FIXES
+### PASS WITH REQUIRED FIXES
 
-Can merge after small non-architectural fixes.
+Resolve required findings. If the changes create a new HEAD, rerun applicable review and CI and obtain a new Gate verdict before integration.
+
+### INCOMPLETE
+
+Collect the missing mandatory evidence on the frozen HEAD. Keep valid same-HEAD results and re-evaluate only the missing evidence.
 
 ### FAIL
 
-Must not merge. Usually caused by:
+Resolve the material failures and obtain a new Gate verdict. Typical failures include:
 
 ```text
 scope violation
@@ -190,6 +200,9 @@ PR exceeds sprint scope
 PR contradicts current Design Authority, Unified Roadmap, or an accepted scoped ADR
 PR implements domain logic not assigned
 PR lacks required tests
+required review, Local Saturation or exact-head CI is incomplete or stale
+Gate verdict is other than PASS
+explicit integration authority or the expected reviewed HEAD is missing
 PR commits secrets
 PR weakens security guardrails
 PR bypasses audit path
@@ -208,10 +221,11 @@ Tests run
 Known limitations
 Scope compliance statement
 Recommended reviewer attention points
+Local Saturation and First Push Maturity
+Frozen HEAD/tree, mandatory CI and review evidence
+Gate verdict and separate integration authority
 ```
 
 ## 12. Human Approval
 
-Final merge approval belongs to the product/engineering owner.
-
-Codex cannot self-approve.
+The Product Owner authorizes integration on a specific candidate. The Gate Owner applies the [pre-integration checks](docs/templates/VALORA_GATE_REVIEW_CHECKLIST.md#8-pre-integration-live-check), uses expected-head guarded squash and verifies exact-main CI before certification.

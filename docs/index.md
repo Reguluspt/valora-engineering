@@ -8,6 +8,10 @@ Navigation index; this file does not replace design authority or acceptance evid
 2. **What is actually in place?** Open [current status by workflow](DOCUMENTATION_STATUS_INDEX.md#current-status-by-workflow), then follow the specific source for that row. Verify the live commit, exact-commit CI and current Issue/PR before relying on the dated summary.
 3. **What is this session allowed to do?** Use the assigned [Compact Task Contract](plan/VALORA_COMPACT_TASK_CONTRACT_TEMPLATE.md). Before edits, identify the governing decision, paths in scope, acceptance evidence and what remains out of scope. A gap, conflict or missing authorization blocks the affected work; report it rather than inventing a decision.
 
+### Resume after an interruption
+
+Use [Valora Session Handoff](../.agents/skills/valora-session-handoff/SKILL.md) when a task crosses sessions or loses context. Verify the checkpoint, then check live authority before resuming. Read the [PM Playbook §3.1](plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#31-pm-context-first-handoff-continuity-and-continuous-learning) for continuity and the [Agent Operating Protocol](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states) to choose direct delivery or a complete Dev handoff.
+
 ### Upload and Mapping Excel
 
 - **Pre-case: upload, then confirm mapping, then create staging rows.** Upload stores the workbook source; it does not create staging rows. The user explicitly confirms the column mapping, then runs a separate action to create staging rows. Reusable customer mapping memory is advisory. Start with [ADR 0047](adr/0047-authoritative-column-mapping-selection-and-recovery.md) (D1–D6), [G1.1K Pre-case evidence](implementation/G11K_PRECASE_PRODUCT_CLOSURE_E2E_EVIDENCE.md), and the [mapping API tests](../backend/tests/test_g11g_column_mapping_api.py) and [mapping authority PostgreSQL tests](../backend/tests/test_g11h_f0_mapping_authority_postgresql.py). [ADR 0030](adr/0030-versioned-column-mapping-memory-and-adaptive-workbook-intake.md) is background on reusable memory.

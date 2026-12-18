@@ -1,0 +1,3 @@
+interface:
+  display_name: "Valora Session Handoff"
+  short_description: "Lưu, bàn giao và kiểm tra phiên Valora từ hồ sơ local"

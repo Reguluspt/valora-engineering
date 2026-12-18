@@ -9,7 +9,10 @@
 
 This is authority precedence when a source is relevant, not a required reading list for every task.
 The Gate Owner/Architect resolves project-wide authority and supplies a compact task contract;
-Codex reads the contract and only the authority sections needed for its bounded implementation.
+Codex reads the contract and only the authority sections needed for its bounded implementation. In the
+Local-first operating model Codex holds the PM, Architect and QA roles as well as sole Dev ownership.
+The Product Owner retains decisions on product/domain authority, scope and risk exceptions, new spend,
+integration and release. Role changes within one Codex session do not confer new permissions.
 Verify the live CODEX blob each session. A full CODEX/history read is an exception for explicit
 governance/reconciliation scope or a concrete unresolved authority conflict, not the default checklist.
 
@@ -355,8 +358,8 @@ S13 runtime is requested without an assigned runtime task ID, or from a baseline
 One task, one responsibility, reviewable size.
 Tests or explicit N/A for docs-only.
 No silent refactors.
-User/owner controls Draft PR creation, Ready, squash, and merge
-unless a task explicitly authorizes otherwise.
+Record task-specific Git permissions. Draft PR creation, Ready, squash and merge each require
+owner authorization. Gate PASS and authorization are separate conditions.
 ```
 
 ### 8.1 Exact-head baseline and dependent-task gate
@@ -406,9 +409,12 @@ EVERY Dev/Codex handoff includes the compact OpenViking policy; actual recall re
 Recall ceilings per bounded task are ≤300 returned tokens normally, ≤600 for resume/debug and
 ≤1000 exceptionally with justification before retrieval. Carrying compact policy alone does not
 require a full-profile read.
-EVERY Dev/Codex handoff must begin with a populated `CODEX MODEL` block naming the exact model,
-reasoning, selection reason and escalation, including resumed tasks and tiny corrections;
-without it the prompt is INVALID. See [Dev handoff skill](.agents/skills/valora-dev-handoff/SKILL.md).
+For delivery inside the same Codex session, use the authorized Compact Task Contract, including
+model, reasoning, selection reason, escalation and the compact OpenViking policy. For a handoff to
+a distinct session or recipient, start the complete prompt with a populated `CODEX MODEL` block
+and carry the bootstrap and OpenViking policy. Record delivery under the
+[Agent Operating Protocol](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states).
+The [Dev handoff skill](.agents/skills/valora-dev-handoff/SKILL.md) covers both paths.
 
 The [Agent Operating Protocol v2](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md) is the single
 current general process entrypoint for Gate Owner/Architect and Dev/Codex sessions; Lean v1 is
@@ -421,13 +427,17 @@ audit, idempotency, human-approval or exact-SHA requirements.
 
 ### 10.1 Responsibilities
 
-- Gate Owner / Architect interprets project-wide authority, classifies risk, supplies a compact
-  contract and owns integration decisions. An agent task never grants itself the next product gate.
+- PM / Gate Owner and Architect are Codex responsibilities. Codex interprets authority, sets
+  risk, prepares the contract, verifies acceptance and adjudicates review evidence. The Gate
+  Owner owns an integration operation only after the Product Owner authorizes it.
 - Developer — Codex is the sole implementation owner. Codex verifies the exact baseline and CI,
   implements the bounded contract, owns coding, tests and diffs, runs risk-appropriate checks,
   adjudicates review findings and reports the exact result. Codex commits or pushes only when
-  the task authorizes it. The mechanical-worker role is removed; implementation must not be
-  delegated to Gemini or other models.
+  the task authorizes it. Codex alone implements and verifies source changes.
+- Optional subagents may answer bounded read-only questions under the
+  [model and cost policy](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy).
+  They return evidence for Codex verification. They have no write or delegation authority and
+  cannot serve as Reviewer A or B.
 - Reviewer A — `opencode-go/deepseek-v4.1-flash` via OpenCode (`opencode`), independent, with
   read-only responsibility for the official candidate.
 - Reviewer B — default `gemini-4-hydrogen-high` via AGY (`agy`), effective HIGH,
@@ -513,8 +523,9 @@ as VALID, INVALID, DUPLICATE, OUT_OF_SCOPE or ADVISORY and reruns required revie
 
 ### 10.4 Delivery
 
-Prefer one PR per coherent vertical capability where practical, with machine-generated evidence
-and a bounded final report. Tests or an explicit docs-only N/A are required. Keep the PR Draft
+Prefer one PR per coherent vertical capability with verifiable evidence. Keep internal coordination
+and working evidence in the authorized task-local store. Use GitHub for the required repository,
+authority, candidate, CI, integration and certification records. Tests or an explicit docs-only N/A are required. Keep the PR Draft
 until its authorized gate owner advances it; do not infer Ready, merge, deployment or later-phase
 authorization from implementation completion. Stop on baseline mismatch, conflicting authority,
 security/tenant ambiguity, missing prerequisite, unapproved architecture change or scope expansion.
