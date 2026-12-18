@@ -14,6 +14,8 @@ Use this template only after the applicable Gate Review and integration authorit
 Issue: #<issue>
 PR: #<pr>
 Risk: `<Low | Medium | High/Product/Security>`
+Contract version and source PO decision: <authority reference>
+Separate PO integration authorization: <decision for the exact reviewed HEAD>
 
 ### Authority / scope
 
@@ -32,8 +34,8 @@ Runtime/product authority changed:
 Base SHA:
 `<40-char SHA>`
 
-Frozen candidate HEAD:
-`<40-char SHA>`
+Frozen candidate HEAD / tree:
+`<HEAD SHA> / <tree SHA>`
 
 Required reviews:
 - <reviewer/evidence or N/A with contract reason>
@@ -42,7 +44,7 @@ Unresolved material findings:
 `0`
 
 Exact-head CI:
-- run: `<number / URL>`
+- run/attempt: `<number / attempt / URL>`
 - head SHA: `<candidate SHA>`
 - status: `completed`
 - conclusion: `success`
@@ -77,10 +79,12 @@ Live `main` SHA:
 `<40-char SHA>`
 
 Exact-main CI:
-- run: `<number / URL>`
+- run/attempt: `<number / attempt / URL>`
 - head SHA: `<captured merge SHA>`
 - status: `completed`
 - conclusion: `success`
+
+Attempt history and unresolved limitations: <prior failed attempts and retained evidence, or none>
 
 Certification invariant:
 `live main == captured merge SHA == exact-main CI head SHA`

@@ -3,7 +3,7 @@
 **Lifecycle/status:** CURRENT SUPPORTING TASK-CONTRACT TEMPLATE — 2026-10-04.
 **Authority role:** Developer task preparation/execution support only; not product, domain, runtime or deployment authority. Live CODEX, permanent guardrails, accepted scoped authority and the assigned task govern. No product/runtime dependency or new permission is created.
 
-Supporting template for the [current Agent Operating Protocol v2](VALORA_AGENT_OPERATING_PROTOCOL_V2.md). Handoffs begin with the [CODEX MODEL block](../../.agents/skills/valora-dev-handoff/SKILL.md) and invoke `$valora-session-bootstrap`. Prompt = task delta plus named references; permanent rules/procedure stay in repository/skills. Every Dev/Codex handoff includes the compact [OpenViking policy block](VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block); actual recall is optional and full-profile reading is needed only for MCP use/debug/persistence.
+Supporting template for the [Agent Operating Protocol v2](VALORA_AGENT_OPERATING_PROTOCOL_V2.md). Both delivery modes use the contract, session bootstrap and compact [OpenViking policy](VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block). For a real transfer, use the complete [model-prefixed handoff](../../.agents/skills/valora-dev-handoff/SKILL.md). Keep permanent authority in the linked sources.
 
 ## TASK ID
 `<ID>`
@@ -19,6 +19,18 @@ Supporting template for the [current Agent Operating Protocol v2](VALORA_AGENT_O
 
 ## AUTHORITY CONTRACT
 `<Named governing CODEX/task authority sections and task-specific invariant delta; preserve domain/security/tenant/audit/idempotency/human gates without recopying permanent policy>`
+
+## DELIVERY AND PERMISSIONS
+
+`<contract version, source decision, DIRECT | TRANSFER, recipient, receipt/evidence>`
+
+Record exact task permissions for resources, source changes, Git commits, push, Draft PR, review and integration separately. Include the authorized worktree, Git common dir, branch, state/evidence store and exclusions. A transfer records the complete prompt and any prior checkpoint. Direct delivery records the receiving role and accepted task delta.
+
+## MODEL AND COST
+
+`<requested and observed model/effort, reason, escalation, catalog evidence, budget/unit, usage source and measurement window>`
+
+Use the [model and subagent policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy). Record each delegation's ID, parent ID, immutable input identity, read-only scope, status, output, verification and aggregate-usage disposition. Describe fallback for optional routes and the stop condition for required routes. Record UNKNOWN when measurement is unavailable.
 
 ## TASK-SPECIFIC REFERENCES
 `<Exact document sections, code paths and tests needed for this task>`
@@ -55,25 +67,39 @@ Set APPLIES when scope touches `frontend/**`, React presentation, tokens/theme/s
 `<Baseline mismatch, missing authority, conflicting invariant, scope expansion or prerequisite failure; pre-freeze fetch origin, compare baseline, return BASELINE_DRIFT before reviewer/full CI if changed>`
 
 ## TASK_STATE
-Record at interruption in task evidence, targeting approximately 150–250 tokens; revalidate SHA/CI on resume. For pending CI or native reviews, include exact run/URL/SHA/attempt or session/window/HEAD/tree, evidence/result paths, state, PO monitoring owner and next authorized action under [PO-owned monitoring and resume](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification). Hand off monitoring and end the turn; PO notification triggers verification, not PASS. Do not include secrets or persist volatile state to durable memory.
+Record at interruption and material transitions in the authorized task store, targeting approximately 150–250 tokens. Use the [checkpoint schema and helper](../../.agents/skills/valora-session-handoff/references/continuity.md#cơ-chế-local), and revalidate SHA/CI on resume. For pending CI or native reviews, include exact run/URL/SHA/attempt or session/window/HEAD/tree, evidence/result paths, state, PO monitoring owner and next authorized action under [PO-owned monitoring and resume](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification). Hand off monitoring and end the turn; PO notification triggers verification, not PASS. Do not include secrets or persist volatile state to durable memory.
 
 **SESSION REBASELINE:** On a fresh session or [material checkpoint](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline), check live main, CODEX blob, exact CI, current Issue/PR/gate/task and worktree, conflicts and next authorized action; output `PROJECT AUTHORITY READY: YES/NO` before issuing the contract.
+
+This example is a complete helper input for `Tasks/VALORA-TASK-EXAMPLE/TASK_STATE.json`. Use the same `task_id` in `Management/ACTIVE_TASK.json` and provide `Management/COST_LEDGER.csv` with its required header. Replace the illustrative decision and Git values with verified task evidence before use.
 
 ```json
 {
   "task_id": "VALORA-TASK-EXAMPLE",
-  "baseline_sha": "d283c690b9f014833fa5c98e1125939351966b81",
-  "baseline_ci": "#527 SUCCESS",
-  "branch": "codex/example",
-  "head_sha": null,
+  "checked_at": "2026-10-04T10:00:00+00:00",
+  "contract": {"version": "1", "reference": "task-private contract"},
+  "authority": {"decision": "task-private PO decision reference"},
+  "git": {
+    "baseline_sha": "d283c690b9f014833fa5c98e1125939351966b81",
+    "baseline_ci": "#527 SUCCESS",
+    "branch": "codex/example",
+    "head_sha": "d283c690b9f014833fa5c98e1125939351966b81"
+  },
+  "delivery": {"mode": "DIRECT", "receipt": "task-private receipt"},
+  "model": {"requested": "gpt-6.2-sol", "effort": "high", "observed_usage": "UNKNOWN"},
   "phase": "implement",
   "checks": {"T0": "pending", "T4": "pending"},
-  "blocker": null,
-  "next": "Verify the bounded change"
+  "evidence": [],
+  "pending": ["T0 verification"],
+  "blocker": [],
+  "agents": [],
+  "lessons": [],
+  "next": "Verify the bounded change",
+  "stop": "PM Gate Review before integration"
 }
 ```
 
 ## CLOSEOUT
-Report selected/used skills and availability (including `NOT VERIFIED` and fallback), without treating them as product test PASS.
+Report selected/used skills and availability, including `NOT VERIFIED` and fallback. Record observed model/effort, usage source, count disposition, timing, GitHub writes and required evidence separately. Skill use supplies no product test PASS.
 
 Target approximately 300–500 tokens for Low/Medium and 500–800 for High/Security: task ID, baseline, files changed, policy/behavior changed, raw checks, limitations, local/remote HEAD, Draft PR/CI and `READY FOR GATE REVIEW: YES/NO`. Freeze one clean HEAD after the pre-freeze checks; required reviews and exact-head CI must certify that SHA. Gate Owner owns authorized Ready/expected-head guarded squash and exact-main certification. Ideal one final exact-head PR CI + one exact-main CI is a target; material findings justify renewed evidence.

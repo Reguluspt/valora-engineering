@@ -1,16 +1,12 @@
 ---
 name: valora-worktree-resume
-description: Resume an interrupted or dirty Valora worktree with read-only inspection, live authority verification and a reviewed checkpoint.
+description: Resume an interrupted Valora worktree by verifying checkout identity, preserving valid changes and reconciling live authority before further edits.
 ---
 
 # Worktree resume
 
-Inspect read-only first: pwd/Get-Location, branch, HEAD, status, diff and diff/stat. Identify worktree ownership and distinguish valid task work from unrelated changes without staging or altering anything.
+1. Read the approved task and, if available, the verified [session checkpoint](../valora-session-handoff/SKILL.md). Verify absolute path, Git common dir, branch, HEAD/tree, status, changed paths, diff and bound resources read-only. Identify task-owned edits and preserve unknown or unrelated changes.
+2. Reuse a current [live authority record](../valora-live-authority-bootstrap/SKILL.md) or refresh it. Resolve any mismatch in task, branch, source, baseline or resources before the affected action. Record exact evidence for any partial resume.
+3. Checkpoint only the reviewed, explicit task allowlist within current commit authorization. Preserve a dirty but recoverable tree. Reconcile under the authorized baseline rule and revalidate checks tied to a changed HEAD.
 
-Then fetch origin and verify live CODEX, task authority and exact CI BEFORE checkpointing. Memory may suggest a procedure only after bootstrap; it cannot reconstruct HEAD, changed files, status or task state.
-
-Review the exact diff and form an explicit file allowlist. Stage only those reviewed paths. NEVER use `git add .` or `git add -A`. Checkpoint valid work before reconciling with live main, within current commit authorization; if checkpoint authorization is absent, preserve the work and report that boundary. Reconcile safely and rerun required gates for the resulting HEAD.
-
-Never use `reset --hard`, `git clean`, or delete/recreate a worktree unless separately explicitly authorized. Never modify another task's worktree. A stale handoff cannot authorize destructive recovery.
-
-Follow the [profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) and current CODEX; OpenViking outage falls back to [Agent Operating Protocol v2](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md).
+Avoid broad staging, hard resets, cleanup, deletion, recreation or changes to another task worktree. A checkpoint is evidence, with no permission to restart agents or recover protected resources. Use approved read-only inspection and the [OpenViking profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) when optional recall is useful.

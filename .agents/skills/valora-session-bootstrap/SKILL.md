@@ -1,14 +1,13 @@
 ---
 name: valora-session-bootstrap
-description: Use when starting or resuming a Valora Gate Owner, Architect or Dev/Codex session before task execution or optional memory recall.
+description: Validate a Valora session or direct role transition before implementation, review, optional recall or resumption after a material change.
 ---
 
 # Session bootstrap
 
-Follow the [current operating protocol](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md). For Dev/Codex, validate the handoff's populated `CODEX MODEL` block using the [handoff skill](../valora-dev-handoff/SKILL.md).
+1. Identify [direct delivery or real handoff](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states). For Dev delivery validate the Compact Task Contract and model declaration with [Dev handoff](../valora-dev-handoff/SKILL.md). If resuming another session, accept a verified task-local checkpoint through [session handoff](../valora-session-handoff/SKILL.md).
+2. Use [live authority bootstrap](../valora-live-authority-bootstrap/SKILL.md) for the readiness record. Reuse an applicable record across role changes in the same session. Refresh facts at a new session, a material change and decision-time boundaries under the [operating protocol](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline).
+3. Read relevant verified CODEX sections and named task authority. Confirm DoR, the action's permissions, applicable scope and selected skills. Resolve conflicts before writing source or dispatching a gate.
+4. Carry [VALORA_LEAN_MCP](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block). Recall is optional after bootstrap. Keep automatic recall/capture/injection off, with no secrets, client data or volatile state in memory.
 
-Use the [live-authority bootstrap](../valora-live-authority-bootstrap/SKILL.md) for live-state mechanics: fetch origin; verify main SHA, CODEX blob, exact-main CI's head/completion/SUCCESS, assigned task branch/HEAD/worktree and current Issue/PR/gate. Verify any separate execution baseline and exact CI against the contract. Inspect status/diff read-only before editing. Memory/chat cannot certify SHA, CI, PR, Issue, changed files or worktree state. Stop on baseline drift, missing prerequisite or authority conflict.
-
-Read relevant verified CODEX sections (normally §1, §8.1, §10 and task-relevant gates), then named task authority. Full CODEX/history reads need explicit scope or a concrete conflict and justification. Establish the compact [VALORA_LEAN_MCP policy](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block): non-authoritative; bootstrap first; recall optional; normal ≤300 / resume-debug ≤600 / exceptional ≤1000 justified before retrieval; automatic recall/capture/injection OFF; no secrets/client data or volatile-state persistence; outage falls back to the protocol. A full profile read is needed only for MCP use/debug/persistence.
-
-Output `PROJECT AUTHORITY READY: YES/NO` with live main, CODEX blob, exact-main CI, current gate, active task/Issue/PR, branch/worktree, conflicts and next authorized action. Gate Owner then derives the compact contract; Codex validates its task delta, named authority, scope and evidence requirements, loads the relevant task-specific skill, optionally recalls useful context, then executes. Readiness grants no later product or integration gate.
+Produce one readiness result and the next authorized action. Bootstrap supplies no new authority.

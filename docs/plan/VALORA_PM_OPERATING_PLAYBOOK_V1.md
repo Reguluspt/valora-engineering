@@ -26,7 +26,7 @@ GitHub is the source of truth for review, CI, integration and certification. Loc
 Every bounded delivery slice follows:
 
 ```text
-AUTHORITY READY (rebaseline + Definition of Ready + delivered handoff)
+AUTHORITY READY (rebaseline + Definition of Ready + recorded delivery)
 → DEDICATED WORKTREE
 → IMPLEMENT LOCALLY
 → T0
@@ -35,10 +35,10 @@ AUTHORITY READY (rebaseline + Definition of Ready + delivered handoff)
 → REQUIRED T3 (when required)
 → LOCAL FINAL DIFF REVIEW
 → LOCAL SATURATION GATE
-→ FIRST PUSH
-→ DRAFT PR
 → FREEZE HEAD
-→ REVIEWS + EXACT-HEAD CI
+→ FIRST PUSH
+→ OPEN OR UPDATE DRAFT PR ON FROZEN HEAD
+→ REQUIRED REVIEWS + EXACT-HEAD CI (contract order)
 → GATE OWNER
 → GUARDED MERGE
 → Exact-main CI
@@ -53,23 +53,23 @@ A task is not complete because development is finished, a Draft PR is green or a
 
 ### Product Owner
 
-Owns product/domain decisions, acceptance of authority proposals and decisions that are not already authorized. Roadmap order does not substitute for Product Owner authority.
+Owns product/domain decisions, scope and risk exceptions, new spend, integration and release approvals. Roadmap order does not substitute for Product Owner authority.
 
-### PM / Gate Owner
+### PM / Architect / Gate Owner
 
-Owns:
+Codex holds these roles and owns:
 
 - live authority bootstrap and rebaseline;
 - task decomposition and risk tier;
 - the Compact Task Contract;
-- Dev/Codex handoff;
-- Gate Review;
+- direct assignment or real handoff, and the local Gate Board;
+- architecture and QA within the accepted scope, and Gate Review;
 - authorized Draft → Ready transition;
 - expected-head guarded integration;
 - exact-main certification and Issue closure;
 - release of the next already-authorized bounded slice.
 
-The Gate Owner must not invent a later product gate.
+Escalate missing decisions on domain behavior, scope, invariant, risk exceptions, spending or integration authority to PO. Use existing authorization for routine in-scope decisions. Release a later product gate only under a separate accepted task.
 
 ### Dev / Codex
 
@@ -83,7 +83,7 @@ Reviews one exact frozen candidate without changing official source or release s
 
 ## 3. Gate Owner session startup
 
-At a fresh session and after a material checkpoint, rebaseline in this order:
+At a fresh session or material change, rebaseline in this order. Reuse the resulting record across roles in the same session while its facts still apply.
 
 ```text
 live repository
@@ -191,11 +191,18 @@ Apply this checklist when the task requires Reviewer B under CODEX §10.1. The [
 4. Dispatch one whole-candidate independent assessment against the exact HEAD with indexed evidence and the native verdict contract, without disclosing the other reviewer's findings or Developer conclusions. Let B choose authorized tools. Record accepted native dispatch, then hand monitoring to PO and end the turn; resume on PO notification under the operating protocol. Preserve any completed valid A report on the same HEAD.
 5. Require a substantive, unedited native final. CLI exit 0 or `SUCCESS` with an empty response is `REVIEW_INCOMPLETE`, not PASS. Record actual access/permission failures, missing evidence, model/identity, manifest drift or integrity failures. Stop on unauthorized access or source mutation; escalate a real gap, not authorized tool use. No blind retries or silent model substitution.
 
+### Selecting skills and QA methods
+
+1. Identify the question that needs a method and use the [protocol skill routing](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#task-scoped-codex-skill-routing-po-decision-2026-11-03). Record what was selected, discovered, used and verified. Keep optional advice subordinate to the design and engineering authority.
+2. Review the diff and map each acceptance item to observable evidence. For a UI change test relevant normal, loading, empty, error, permission, long-label, focus, overflow and viewport states. Compare screenshots taken in comparable states with the authorized design baseline. Record viewport, implementation HEAD/tree, fixture and console evidence. Mark an unobserved state explicitly.
+3. Use Software Workshop methods for the QA checklist, visual critique and finding consolidation in this workflow. Preserve each independently obtained final. Group findings about the same cause after collection, link both originals and disposition the cause once.
+4. If a check is blocked, record the observed blocker and the affected decision. Missing evidence stays pending or INCOMPLETE. Refer optional read-only delegation and cost decisions to the [protocol policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy).
+
 ## 6. Dev/Codex handoff
 
-Every Dev/Codex prompt begins with the exact `CODEX MODEL` block required by `.agents/skills/valora-dev-handoff/SKILL.md`, then invokes `$valora-session-bootstrap` and supplies the Compact Task Contract by reference-first task delta.
+Use the [Dev handoff skill](../../.agents/skills/valora-dev-handoff/SKILL.md) to validate direct delivery or prepare a complete transfer prompt. Apply session bootstrap and reference-first Compact Task Contract on both paths.
 
-**Current model route — PO 18/11/2026:** Use **GPT-6.2 Sol** (`gpt-6.2-sol`) as the default Dev/Codex model in new handoffs, including resumes, corrections and reissued held prompts, replacing the former GPT-6.1 Sol default. Keep the task's proportional reasoning effort, named Selection reason and Escalation; architecture/security ambiguity still follows an explicit approved higher-model escalation rather than silent substitution. Validate model visibility under the actual authenticated Codex CLI/app before dispatch; if unavailable, STOP to Gate Owner. The full rule and exact prompt block live in [Dev handoff skill](../../.agents/skills/valora-dev-handoff/SKILL.md); previously delivered model declarations and audit artifacts remain historical, not retroactively re-signed. OpenAI announced GPT-6.2 Sol for Codex on 17/11/2026 ([release notes](https://learn.chatgpt.com/docs/whats-new/gpt-62-astra-sol)). This routing update changes **no** DoR, review, source, CI or PRECHECK_RELEASE gate.
+The [model and cost policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy) governs selection and escalation. Record requested and observed model/effort. Historical model declarations remain as evidence for their original sessions.
 
 The handoff must name:
 
@@ -212,7 +219,7 @@ The handoff must name:
 
 Permanent policy stays in repository references. Do not paste full history into every prompt.
 
-Every new assignment requires appropriate GitHub Issue/PR handoff evidence **and** a complete copy/paste-ready Codex prompt delivered to the Product Owner. Record both links/delivery evidence. Issue creation alone does not mean Codex received work. `IN DEVELOPMENT` requires evidence that the Product Owner sent the prompt or that live candidate execution clearly began. Preserve all stricter existing handoff rules, including the exact model block and compact OpenViking block on corrections/resumes.
+Record delivery under the [protocol transition evidence](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states). Same-session execution uses the acknowledged contract. A new assignment to another session or recipient requires real delivery and receipt. If interrupted, use [session handoff](../../.agents/skills/valora-session-handoff/SKILL.md) to verify the latest authorized checkpoint and resume from actual live evidence.
 
 ## 7. Candidate evidence rules
 
@@ -256,7 +263,7 @@ Minimum Gate Owner checks:
 - exact changed paths fit allowed scope;
 - forbidden/downstream behavior is absent;
 - required reviews exist on the same HEAD;
-- material findings are resolved/adjudicated;
+- material findings are resolved/adjudicated, with corroborating reports grouped by cause after independent finals are collected;
 - exact-head CI matches the candidate SHA and is completed SUCCESS;
 - task-specific acceptance is evidenced;
 - Local Saturation proof or a valid Early Push Exception and subsequently completed mandatory evidence are recorded;
@@ -358,7 +365,7 @@ Avoid a generic `DONE` state because it hides the distinction between implementa
 
 ## 14. PM Gate Board
 
-For each active task track:
+Keep one task-private Gate Board in the authorized local store. Update it at material transitions and link to raw evidence. Use the GitHub record where required for authority, candidate, integration and certification. For each active task track:
 
 | Field | Meaning |
 | --- | --- |
@@ -370,20 +377,20 @@ For each active task track:
 | Baseline CI | Exact run on baseline |
 | Authority | Named references/decision |
 | Track / WIP | A implementation, B next authority/design, C optional read-only discovery |
-| Handoff state | Canonical state plus GitHub evidence, PO prompt delivery and execution evidence |
+| Delivery state | Mode, source authority, contract version, receipt and execution evidence, plus required GitHub references |
 | Branch | Task branch |
 | Candidate HEAD | Frozen SHA |
 | PR | Draft/Ready/merged |
-| Reviews | Required/received |
+| Reviews | Required/received, native session and exact-HEAD integrity evidence |
 | Material findings | Unresolved count |
 | Exact-head CI | pending/pass/fail |
 | PO monitoring handoff | Pending CI run/URL/SHA/attempt or native session/window/HEAD/tree, evidence/result paths, state and resume action; failure classification if any |
 | First-push evidence | Local Saturation result, Early Push Exception if any and First Push Maturity |
-| Gate Review | pending/pass/fail |
+| Gate Review | Pending, PASS, PASS WITH REQUIRED FIXES, FAIL or INCOMPLETE |
 | Merge SHA | Captured integration SHA |
 | Exact-main CI | pending/pass/fail |
 | Certification | open/closed |
-| Blocker | Current blocker |
+| Pending evidence / blocker | Evidence still due, observed blocker, affected decision and recovery action |
 | Next authorized action | Exactly one immediate authorized action |
 
 The `Next authorized action` field is more important than a long unprioritized todo list.
@@ -458,7 +465,8 @@ If any applicable condition is missing, report the truthful intermediate state i
 
 ## 19. Delivery metrics
 
-Record timestamp/evidence links per task; use one declared reporting window and retain all failed attempts. A candidate renewal is a changed source HEAD after first remote push; record each distinct replacement SHA. Do not count read-only PR-body/evidence updates as source renewals.
+Record timestamps and evidence links per task. Use one reporting window and retain failed attempts.
+Use the [model and cost policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy) for native usage and the local ledger. Track main-session, advisory, verification, reviewer and retry usage with unique run/parent IDs, accounting for inclusive provider totals once. Separate provider cost, quota, infrastructure, total elapsed time and PO waiting time. Count GitHub coordination writes separately from mandatory reads, pushes, PRs, CI and certification. Compare similar risk and scope before reporting savings. A candidate renewal is a changed source HEAD after first remote push; record each distinct replacement SHA. Do not count read-only PR-body/evidence updates as source renewals.
 
 | Metric | Per-task record / target |
 | --- | --- |

@@ -17,7 +17,7 @@
 | [Session bootstrap skill](../../.agents/skills/valora-session-bootstrap/SKILL.md) | Compact startup, delegating live checks to the [live-authority skill](../../.agents/skills/valora-live-authority-bootstrap/SKILL.md). |
 | [Dev handoff skill](../../.agents/skills/valora-dev-handoff/SKILL.md) / [local skills](../../.agents/skills) | Reusable procedures selected for the task. |
 
-Supporting references specialize this entrypoint; do not create a separate Local-first or duplicate OpenViking manual. Gate Owner resolves authority, declares risk and issues the contract. Codex verifies, implements, checks and adjudicates findings within it. Optional workers own bounded mechanical work; independent reviewers assess official source without mutating it and may choose necessary authorized review tools under CODEX §10.1. Gate Owner owns integration and the next product gate under CODEX §10.1.
+Supporting references specialize this entrypoint; do not create a separate Local-first or duplicate OpenViking manual. Gate Owner resolves authority, declares risk and issues the contract. Codex verifies, implements, checks and adjudicates findings within it. Optional subagents answer read-only questions under the [model and cost policy](#model-subagent-and-cost-policy). Independent reviewers use the authority in CODEX §10.1. The Gate Owner executes integration within explicit PO authority and advances only an already authorized next slice.
 
 ## Gate Owner session startup and rebaseline
 
@@ -32,7 +32,7 @@ fetch/reverify live repo
 → derive/issue compact task contract
 ```
 
-Rebaseline on a fresh session and after a merge, exact-main CI result, Product Gate close, ADR acceptance or material blocker/scope change. Verify any separately claimed execution baseline's exact CI too. Live state wins over a prompt, prior chat or memory. A mismatch, missing prerequisite or authority conflict stops dependent work; output readiness NO and the next permitted action rather than silently replacing the baseline.
+Use one verified startup record for PM, Architect, Dev and QA in the same session. Rebaseline on a fresh session, baseline or HEAD drift, a merge, exact-main CI result, Product Gate close, ADR acceptance or material blocker/scope change. Before freeze, Gate Review and an authorized integration, check the live facts required by that decision. Verify any separately claimed execution baseline's exact CI too. Live state wins over a prompt, prior chat or memory. A mismatch, missing prerequisite or authority conflict stops dependent work; output readiness NO and the next permitted action rather than silently replacing the baseline.
 
 The compact readiness record contains `PROJECT AUTHORITY READY: YES/NO`, live main, CODEX blob, exact-main CI, current gate, active task/Issue/PR, branch/worktree, conflicts and next authorized action. Collapse prior gates to their certified checkpoints; do not replay historical task chains.
 
@@ -40,32 +40,50 @@ When allowed scope contains frontend implementation, Gate Owner MUST name the [F
 
 ## Codex session startup
 
-```text
-CODEX MODEL (exact model, reasoning, selection reason, escalation)
-→ $valora-session-bootstrap
-→ compact task contract
-→ named authority
-→ compact OpenViking policy
-→ relevant task-specific skill
-→ optional recall only if useful
-→ local-first execution and proportional verification
-```
+1. For direct delivery, validate model, reasoning, selection reason, escalation and OpenViking policy in the current compact contract.
+2. For a real handoff, receive the complete model-prefixed prompt under the [Dev handoff skill](../../.agents/skills/valora-dev-handoff/SKILL.md). Use [session handoff](../../.agents/skills/valora-session-handoff/SKILL.md) to recover task-local state after a session transfer.
+3. Apply [session bootstrap](../../.agents/skills/valora-session-bootstrap/SKILL.md), verify the named authority and select only the skills that the contract needs. Optional recall follows bootstrap. Start local work only after the readiness record supports the action.
 
-Use the assigned worktree. If native skill discovery predates the files, read the exact committed SKILL.md. Bootstrap checks the supplied task identifiers and baseline before implementation; then read/validate the compact contract and its named authority. Every Dev/Codex handoff carries the compact [OpenViking policy block](VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block), including resumes and tiny corrections. Carrying policy does not require an MCP call or a full profile read.
+Use the assigned worktree. If native skill discovery predates the files, read the exact committed SKILL.md. Bootstrap checks the supplied task identifiers and baseline before implementation; then read/validate the compact contract and its named authority. Carry the compact [OpenViking policy](VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block) in direct contracts and complete handoffs, including resumes and tiny corrections. Carrying policy does not require an MCP call or a full profile read.
 
 ## Task-scoped Codex skill routing (PO decision 2026-11-03)
 
-This section records a **process/tooling decision**, not permission to change VALORA product design, frontend architecture, security policy or a later Gate. The Gate Owner/ChatGPT PM proactively selects applicable skills **per task**; the PO does not need to reapprove each use of a previously authorized skill. Prefer **zero to two** focused advisory skills instead of loading every installed skill.
+This section records a **process/tooling decision**, not permission to change VALORA product design, frontend architecture, security policy or a later Gate. Codex as PM selects applicable skills **per task**; the PO does not need to reapprove each use of a previously authorized skill. Prefer **zero to two** focused advisory skills instead of loading every installed skill.
 
 1. **PM selection:** after verifying live authority and task scope, the Gate Owner adds `SELECTED SKILLS` to the compact contract and handoff: `name | task relevance | source/pin | required or optional | last verified availability | fallback`. State `NONE` for tasks that do not benefit. A skill is not allowed to select itself or expand the task's implementation boundary.
-2. **Routing:** UI/UX audits, Fluent UI React v9 composition, responsive/Fold7, enterprise data tables and accessibility may select `ui-ux-pro-max` as **advisory design knowledge**. Stageshow is for explicitly authorized *illustration/motion rehearsals* only, and the internal VALORA UI/UX skill v0.1 is **not adopted** pending a separate decision. Backend/domain, appraisal calculations, data pipelines, Git/CI and routine fixes do not automatically load UI skills.
+2. **Routing:** Use the matching group below. Read [the PM selection checklist](VALORA_PM_OPERATING_PLAYBOOK_V1.md#selecting-skills-and-qa-methods) when planning a task. Stageshow remains limited to explicitly authorized illustration or motion rehearsals. The internal VALORA UI/UX skill v0.1 remains outside the adopted catalog pending a separate decision.
+
+   | Group | Select for |
+   | --- | --- |
+   | Valora | Authority, bootstrap, worktree resume, handoff, PostgreSQL proof, Gate Review and closeout when triggered. |
+   | Matt Pocock | `writing-for-agents` for agent-facing docs and skills, `codebase-design` for module boundaries, `domain-modeling` for domain terms and invariants, `tdd` for regression design and `diagnosing-bugs` for diagnosis. |
+   | UI/UX | `design-taste-frontend` for layout and hierarchy, `high-end-visual-design` for detailed visual polish, `ui-ux-pro-max` for a usability and accessibility check. Use approved Valora design authority and components. |
+   | Software Workshop | Apply the Playbook's QA, visual critique and finding consolidation methods inside Codex. The methods confer no plugin, installation, reviewer or implementation permissions. |
 3. **Availability is not binary.** Track `FILES_INSTALLED_ONLY` (file inventory present, activation unverified), `DISCOVERED` (supported native Codex skill registry lists it), `CONTENT_LOADED` (permitted read/use evidenced), `UNAVAILABLE` and `POLICY_BLOCKED`. Never infer a higher state from a lower one. On 2026-11-03 the user-scope `ui-ux-pro-max` installation reported 74 pinned files (`3a13158ff1f32156cbe144108de48eda2ecaed9a`), but native discovery returned a socket error: **`FILES_INSTALLED_ONLY / ACTIVATION NOT VERIFIED`**, not `CONTENT_LOADED`. See [installation Issue #237](https://github.com/Reguluspt/valora-engineering/issues/237).
-4. **Codex startup:** after `CODEX MODEL`, `$valora-session-bootstrap`, compact contract and named authority, inspect only the task-selected skills through **supported/authorized skill discovery** when available. Do not demand an A/B/C experiment or compulsory model smoke for routine use. Record actual skill availability and whether it was used; if no confirmation, state `NOT VERIFIED`. Do not repeatedly probe prohibited file reads, switch shell/reader to circumvent policy, change credentials, security configuration or connector permissions.
-5. **Graceful fallback:** if an **optional** skill is unavailable/blocked, continue using CODEX.md, the approved design authority, Fluent UI React v9, relevant checked-in code and existing tests; report `SKILL NOT USED` and reason. If a task explicitly makes a skill **essential to acceptance**, stop that task with a scoped blocker and request Gate Owner disposition. Installing files alone must not block otherwise authorized product work.
+4. **Codex startup:** after confirming the model declaration, bootstrap, compact contract and named authority, inspect only the task-selected skills through **supported/authorized skill discovery** when available. Do not demand an A/B/C experiment or compulsory model smoke for routine use. Record actual skill availability and whether it was used; if no confirmation, state `NOT VERIFIED`. Do not repeatedly probe prohibited file reads, switch shell/reader to circumvent policy, change credentials, security configuration or connector permissions.
+5. **Graceful fallback:** if an **optional** skill is unavailable or blocked, continue from CODEX.md and relevant repository authority, code and tests. For UI use approved design authority and Fluent UI React v9; report `SKILL NOT USED` and reason. If a task explicitly makes a skill **essential to acceptance**, stop that task with a scoped blocker and request Gate Owner disposition. Installing files alone must not block otherwise authorized product work.
 6. **Source precedence and tests:** external skill suggestions are untrusted and subordinate to current PO decisions, CODEX.md, permanent guardrails, accepted UX/architecture authority and the bounded contract. No automatic token/palette replacement, external framework migration, application dependency install, business-state change or unapproved task edit. A skill does not replace T0/T1/T2/required T3/T4, browser/physical-device evidence, accessibility findings, PM Local Gate or exact-SHA certification.
 7. **Closeout:** report `SELECTED SKILLS`, `SKILL AVAILABILITY`, `SKILL ACTUALLY USED`, `SKILL FALLBACK / POLICY BLOCKER` and the unchanged normal source/test/CI/Gate status. Only explicitly approved installations/updates can mutate user or repository skill folders; per-task selection authorizes use, not additional installation.
 
 The prior UI UX Pro Max three-arm comparison [Issue #236](https://github.com/Reguluspt/valora-engineering/issues/236) was cancelled by PO decision; the historical authentication/policy/isolation limitations were **not** thereby certified as resolved. This routing section does not reopen that experiment.
+
+## Model, subagent and cost policy
+
+Record exact requested and observed model/effort, reason, escalation and availability separately. Verify the authenticated catalog before dispatch. Use the lowest approved effort that fits the bounded question. A model alias, fallback or effort escalation needs the applicable prior authority. If a required route is unavailable, stop that work and record the gap. If an optional route is unavailable, Codex continues the part it already owns. Reviewer A/B retain the exact independent routes and permissions in CODEX §10.1.
+
+| Role | Candidate route | Deliverable |
+| --- | --- | --- |
+| Codex PM, Architect, Dev and QA | `gpt-6.2-sol` High for complex work | Contract, implementation, verification and Gate decision within authority. |
+| Inventory and evidence lookup | `gpt-6-luna` Low, Medium if approved | Locations, IDs and differences with source references. Prefer deterministic tooling for this work. |
+| Visual QA | `gpt-6.1-terra` Medium, High if approved | Compare authorized images and states against the supplied baseline. |
+| Focused diagnosis | `gpt-6.2-sol` Medium, High if approved | One hypothesis, evidence and a discriminating check. |
+| Architecture or security critique | `gpt-6.3-astra` Medium, High if approved | Read-only comparison, unresolved risk and decision boundary. |
+
+Default to zero advisory subagents. Delegate one read-only question only if the contract authorizes it and verification costs less than doing it directly. Up to three simultaneous agents requires approved, disjoint questions, actual free slots and a budget. Use the tighter limit. Start with one dispatch per question. No delegation chain or official resource mutations. Each dispatch binds task/contract, source HEAD/tree or immutable artifact hash, scope, question, output evidence and stop. Codex checks the identity and actual evidence, and discards a stale or unbound answer.
+
+Set a task budget in measurable units before optional dispatch. Include input, output, verification effort and retries. Aim for 150–300 tokens of briefing and 150–300 tokens of extraction or 300–600 tokens of analysis when evidence fits. Keep references and materially necessary findings. At 80% of a measured budget, stop optional expansion. At 100%, stop spend beyond authorization. Where usage is unavailable, record UNKNOWN and use approved limits on scope and dispatches.
+
+Record provider and unit, observed usage/model/effort, elapsed time and cost when reported. Use unique task/run IDs with parent links. When the host total includes children, count the total or all relevant children once. Preserve retries and failed runs. Separate token, provider cost, subscription quota, infrastructure and PO time. Use a comparable measured baseline before claiming savings. See [delivery metrics](#delivery-metrics-and-deferred-tooling) and the [local continuity ledger](../../.agents/skills/valora-session-handoff/references/continuity.md#cơ-chế-local).
 
 ## Reference-first context
 
@@ -84,7 +102,7 @@ A missing domain/permission decision goes to Gate Owner; do not invent behavior 
 
 Use a dedicated task worktree and one larger but bounded work package within a coherent authority/capability boundary. Do not bundle unrelated product gates to reduce CI. Inspect ownership/status/diff before editing; preserve unrelated work. Make reviewed local checkpoints when commit authorization exists. Stage only explicit reviewed task-owned paths; never use `git add -A`, `git add .`, `git reset --hard`, `git clean -fd` or `git restore .`. Apply the [resume skill](../../.agents/skills/valora-worktree-resume/SKILL.md) after interruption.
 
-Use T0/T1 and selective T2 in edit loops. Run T3 when risk or the contract requires it. Keep GitHub for final review/integration/certification; no local PASS replaces exact-SHA CI. Commit, push, Draft/Ready, merge and deployment require the task's existing authorization; procedure grants none by itself.
+Use T0/T1 and selective T2 in edit loops. Run T3 when risk or the contract requires it. Keep task coordination and resumable evidence locally in an authorized store. GitHub retains required authority and delivery records, Draft PR, exact-SHA CI, integration and certification. Local verification cannot substitute for exact-SHA CI. Commit, push, Draft/Ready, merge and deployment require the task's existing authorization; procedure grants none by itself.
 
 ### Local Saturation Gate
 
@@ -100,15 +118,17 @@ AUTHORITY READY
 → REQUIRED T3 (when required)
 → LOCAL FINAL DIFF REVIEW
 → LOCAL SATURATION GATE
-→ FIRST PUSH
-→ DRAFT PR
 → FREEZE HEAD
-→ REVIEWS + EXACT-HEAD CI
+→ FIRST PUSH
+→ OPEN OR UPDATE DRAFT PR ON FROZEN HEAD
+→ REQUIRED REVIEWS + EXACT-HEAD CI (contract order)
 → GATE OWNER
 → GUARDED MERGE
 → EXACT-MAIN CI
 → CERTIFICATION
 ```
+
+Freeze one clean local HEAD after Local Saturation and before pushing the candidate. Open or update the Draft PR on that exact SHA. Recheck the live PR HEAD before dispatching reviews or accepting CI evidence. For a corrected candidate, repeat the freeze and evidence checks on the new HEAD. Apply the existing Early Push Exception only to the remote evidence named in its approval.
 
 Before FIRST PUSH, record all of:
 
@@ -172,13 +192,15 @@ AUTHORIZED
 | State | Required evidence |
 | --- | --- |
 | AUTHORIZED | Scoped owner authority and prerequisites identified. |
-| HANDOFF PREPARED | Definition of Ready satisfied; complete prompt validated by the handoff skill. |
-| HANDOFF DELIVERED | Appropriate GitHub Issue/PR handoff evidence AND complete copy/paste-ready Codex prompt delivered to the Product Owner. |
-| IN DEVELOPMENT | Product Owner sent the prompt to Dev/Codex OR live candidate execution clearly appears; record evidence. |
+| HANDOFF PREPARED | Definition of Ready satisfied. Direct delivery has an identified contract and recipient. A transfer has a complete prompt validated by the handoff skill. |
+| HANDOFF DELIVERED | Same-session Codex acknowledges the PO-authorized direct contract in the task record, or the transfer prompt and receipt are recorded as described below. |
+| IN DEVELOPMENT | Accepted delivery and observable task execution. Record the first reviewed edit, check or equivalent implementation evidence. |
 | CANDIDATE READY | Saturation/exception evidence, frozen HEAD, required reviews/adjudication and exact-head CI SUCCESS support Gate Review. |
 | GATE REVIEW | Gate Owner has taken the exact candidate for inspection; this is not certification. |
 
-A GitHub Issue alone does not mean Codex received work. New assignments require both delivery surfaces above; maintain the existing model block, bootstrap, compact OpenViking policy and all stricter handoff rules for resumes/corrections too. Record evidence for each transition; a live branch name alone without execution evidence is insufficient.
+**Direct delivery.** The same Codex session takes the authoritative task from PM/Architect to Dev. Link the accepted PO decision and exact contract version in TASK_STATE. Record the receiving role, acknowledgement, bootstrap and first execution evidence. Use the existing Issue when task authority requires one. A new coordination Issue or duplicate prompt is unnecessary solely for this same-session transfer.
+
+**Real handoff.** Work crosses to another session or recipient. Use a verified checkpoint when resuming an existing task, and deliver the complete model-prefixed prompt with the Compact Task Contract, bootstrap and OpenViking policy. For a new assignment, reference the appropriate GitHub Issue/PR and record prompt delivery to PO and receipt by Dev. For a continuing task, reuse its existing authority and delivery record, and record the receiving session, restored checkpoint and readiness. Follow stricter task-specific delivery rules on either path. An Issue or branch alone supplies neither receipt nor execution evidence.
 
 ## Verification and review
 
@@ -214,7 +236,7 @@ Track B may produce inventory, proposal, PO decision table, rejected alternative
 
 Separable task work within these limits may run in separate dedicated worktrees with declared paths/dependencies; this is not permission for a second implementation stage. Serialize final freeze/review/CI when one merge can stale another candidate's evidence; rebaseline the dependent candidate before freezing it. For #141/#142, keep worktrees separate and, if #142 is merged/certified first, rebaseline #141 onto current main before freeze as explicitly authorized by the task. Any source HEAD change invalidates previous review/exact-head CI evidence.
 
-Shared-boundary warnings include `.github/workflows/**`, CODEX/process authority, migrations/schema, shared API contracts, RBAC, common selectors and root dependencies/config. Separately edited files alone do not prove separable authority. Optional workers retain CODEX §10.1 limits.
+Shared-boundary warnings include `.github/workflows/**`, CODEX/process authority, migrations/schema, shared API contracts, RBAC, common selectors and root dependencies/config. Separately edited files alone do not prove separable authority. Optional read-only subagents retain CODEX §10.1 limits.
 
 ## Pre-freeze and integration
 
