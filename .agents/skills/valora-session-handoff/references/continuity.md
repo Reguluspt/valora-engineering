@@ -8,7 +8,11 @@ Dùng [Playbook §3.1](../../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#
 
 Root chứa `Management/ACTIVE_TASK.json` với trường task_id, `Tasks/<task_id>/TASK_STATE.json` và `Management/COST_LEDGER.csv`. ID bắt đầu bằng VALORA_ hoặc VALORA- và chỉ chứa chữ ASCII, số, gạch ngang, gạch dưới. Cập nhật bộ đầu vào khi có quyền, tránh ghi đè thay đổi đồng thời. Giữ con trỏ tới quyết định, bài học và policy trong hồ sơ. Không lưu log hay dữ liệu nhạy cảm. Các tệp được snapshot phải là tệp thông thường trong root được phép, tối đa 8 MiB mỗi tệp.
 
-TASK_STATE dùng JSON UTF-8 với task_id trùng ACTIVE_TASK, checked_at có múi giờ, contract, authority, git, evidence, pending, blocker, agents, lessons, next, stop. Dùng danh sách trống nếu không có phần tử, chuỗi chỉ rõ chưa xác minh nếu thiếu bằng chứng. Ledger dùng UTF-8 CSV, bắt buộc có task_id, run_id, parent_id, include_in_total, currency, cost. ID duy nhất theo task và lượt, parent_id trống ở cấp gốc. YES để tính, NO cho dòng đã gộp. Chỉ tính tổng hoặc các con của nó. Ghi chi phí thập phân theo mã tiền ba chữ hoa, để trống hoặc UNKNOWN nếu thiếu. Kiểm tra độc lập hóa đơn, ý nghĩa ID và phần trùng giữa các provider. Tệp ledger theo dự án lưu riêng tư. Nếu phạm vi task không được phép lưu cả sổ, không chạy helper trên sổ đó.
+TASK_STATE dùng JSON UTF-8 với task_id trùng ACTIVE_TASK, checked_at có múi giờ, contract, authority, git, evidence, pending, blocker, agents, lessons, next, stop. Dùng danh sách trống nếu không có phần tử, chuỗi chỉ rõ chưa xác minh nếu thiếu bằng chứng.
+
+Ledger dùng UTF-8 CSV, bắt buộc có task_id, run_id, parent_id, include_in_total, currency, cost. ID duy nhất theo task và lượt, không có khoảng trắng ở đầu hoặc cuối. Để parent_id trống ở cấp gốc. YES để tính; NO cho dòng đã gộp. Chỉ tính tổng hoặc các con của nó. Helper kiểm tra mọi dòng, gồm dòng NO và dòng thuộc task khác. Mã tiền nếu có phải gồm ba chữ hoa và là bắt buộc với chi phí thập phân. Khi thiếu số đo, dùng cost trống, UNKNOWN hoặc N/A. Kết quả chỉ cộng dòng YES của task đang mở.
+
+Kiểm tra độc lập hóa đơn, ý nghĩa ID và phần trùng giữa các provider. Tệp ledger theo dự án lưu riêng tư. Nếu phạm vi task không được phép lưu cả sổ, không chạy helper trên sổ đó.
 
 ## Cách dùng helper
 

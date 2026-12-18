@@ -15,6 +15,7 @@ import uuid
 
 
 MAX_FILE_BYTES = 8 * 1024 * 1024
+UNPRICED_COSTS = {"", "UNKNOWN", "N/A"}
 
 
 def require(ok, reason):
@@ -129,10 +130,18 @@ def summary(files):
         require(None not in row and None not in row.values(), "Invalid ledger row")
         key = row["task_id"], row["run_id"]
         require(
-            all(x.strip() for x in key) and key not in ledger,
-            "Missing or duplicate task/run",
+            all(value == value.strip() for value in (*key, row["parent_id"])),
+            "Ledger IDs must not have surrounding whitespace",
         )
+        require(all(key) and key not in ledger, "Missing or duplicate task/run")
         require(row["include_in_total"] in ("YES", "NO"), "Use YES or NO")
+        currency, cost = row["currency"], row["cost"]
+        require(not currency or re.fullmatch(r"[A-Z]{3}", currency), "Invalid currency")
+        require(
+            cost in UNPRICED_COSTS
+            or (currency and re.fullmatch(r"\d{1,12}(\.\d{1,10})?", cost)),
+            "Invalid measured cost or currency",
+        )
         ledger[key] = row
     for key, row in ledger.items():
         counted = row["include_in_total"] == "YES"
@@ -150,18 +159,15 @@ def summary(files):
             parent = ledger[ancestor]["parent_id"]
         if not counted or key[0] != task:
             continue
-        if row["cost"] in ("", "UNKNOWN", "N/A"):
+        currency, cost = row["currency"], row["cost"]
+        if cost in UNPRICED_COSTS:
             unknown += 1
             continue
-        cur = row["currency"]
-        require(
-            re.fullmatch("[A-Z]{3}", cur)
-            and re.fullmatch(r"\d{1,12}(\.\d{1,10})?", row["cost"]),
-            "Invalid measured cost or currency",
-        )
         with localcontext() as context:
             context.prec = 40
-            by_currency[cur] = by_currency.get(cur, Decimal(0)) + Decimal(row["cost"])
+            by_currency[currency] = by_currency.get(currency, Decimal(0)) + Decimal(
+                cost
+            )
     return {
         "task_id": task,
         "known_subtotals": {k: str(v) for k, v in by_currency.items()},

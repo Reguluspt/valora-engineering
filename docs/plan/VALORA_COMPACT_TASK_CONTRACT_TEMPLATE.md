@@ -71,20 +71,31 @@ Record at interruption and material transitions in the authorized task store, ta
 
 **SESSION REBASELINE:** On a fresh session or [material checkpoint](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline), check live main, CODEX blob, exact CI, current Issue/PR/gate/task and worktree, conflicts and next authorized action; output `PROJECT AUTHORITY READY: YES/NO` before issuing the contract.
 
+This example is a complete helper input for `Tasks/VALORA-TASK-EXAMPLE/TASK_STATE.json`. Use the same `task_id` in `Management/ACTIVE_TASK.json` and provide `Management/COST_LEDGER.csv` with its required header. Replace the illustrative decision and Git values with verified task evidence before use.
+
 ```json
 {
   "task_id": "VALORA-TASK-EXAMPLE",
-  "baseline_sha": "d283c690b9f014833fa5c98e1125939351966b81",
-  "baseline_ci": "#527 SUCCESS",
-  "branch": "codex/example",
-  "head_sha": null,
-  "contract_version": "1",
+  "checked_at": "2026-10-04T10:00:00+00:00",
+  "contract": {"version": "1", "reference": "task-private contract"},
+  "authority": {"decision": "task-private PO decision reference"},
+  "git": {
+    "baseline_sha": "d283c690b9f014833fa5c98e1125939351966b81",
+    "baseline_ci": "#527 SUCCESS",
+    "branch": "codex/example",
+    "head_sha": "d283c690b9f014833fa5c98e1125939351966b81"
+  },
   "delivery": {"mode": "DIRECT", "receipt": "task-private receipt"},
   "model": {"requested": "gpt-6.2-sol", "effort": "high", "observed_usage": "UNKNOWN"},
   "phase": "implement",
   "checks": {"T0": "pending", "T4": "pending"},
-  "blocker": null,
-  "next": "Verify the bounded change"
+  "evidence": [],
+  "pending": ["T0 verification"],
+  "blocker": [],
+  "agents": [],
+  "lessons": [],
+  "next": "Verify the bounded change",
+  "stop": "PM Gate Review before integration"
 }
 ```
 

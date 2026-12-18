@@ -118,15 +118,17 @@ AUTHORITY READY
 → REQUIRED T3 (when required)
 → LOCAL FINAL DIFF REVIEW
 → LOCAL SATURATION GATE
-→ FIRST PUSH
-→ DRAFT PR
 → FREEZE HEAD
-→ REVIEWS + EXACT-HEAD CI
+→ FIRST PUSH
+→ OPEN OR UPDATE DRAFT PR ON FROZEN HEAD
+→ REQUIRED REVIEWS + EXACT-HEAD CI (contract order)
 → GATE OWNER
 → GUARDED MERGE
 → EXACT-MAIN CI
 → CERTIFICATION
 ```
+
+Freeze one clean local HEAD after Local Saturation and before pushing the candidate. Open or update the Draft PR on that exact SHA. Recheck the live PR HEAD before dispatching reviews or accepting CI evidence. For a corrected candidate, repeat the freeze and evidence checks on the new HEAD. Apply the existing Early Push Exception only to the remote evidence named in its approval.
 
 Before FIRST PUSH, record all of:
 
