@@ -1,0 +1,110 @@
+name: CI Light Shadow
+
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SHADOW_HEAD: ${{ github.event.pull_request.head.sha }}
+  SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
+  SHADOW_SCRIPTS: .github/scripts/ci-light-shadow
+
+jobs:
+  shadow-static-and-node:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/ci-light-shadow-linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify exact source and static routing
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHADOW_HEAD"
+          test "$SHADOW_BASE" = b81da9060723e4c17497a00efd43251aeef39d34
+          SHADOW_DIR="$RUNNER_TEMP/valora-ci-light-shadow"
+          export SHADOW_DIR
+          echo "SHADOW_DIR=$SHADOW_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$SHADOW_DIR"
+          python -m pip install "PyYAML==6.0.3" "markdown-it-py==4.0.0"
+          python "$SHADOW_SCRIPTS/observe.py" --git-dir . --event pull_request \
+            --base "$SHADOW_BASE" --head "$SHADOW_HEAD" > "$SHADOW_DIR/pilot-candidate.json"
+          python "$SHADOW_SCRIPTS/observe.py" --git-dir . --event push \
+            --base 0079d82d6ede1802b920cca6a729f78762c0c70b \
+            --head fa0c84d9e589d2211f751090cd5e19bb71572b3a > "$SHADOW_DIR/docs-sample.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          root = Path(os.environ["SHADOW_DIR"])
+          candidate = json.loads((root / "pilot-candidate.json").read_text())
+          docs = json.loads((root / "docs-sample.json").read_text())
+          expected = {
+              ".github/workflows/ci-light-shadow.yml",
+              ".github/scripts/ci-light-shadow/observe.py",
+              ".github/scripts/ci-light-shadow/audit_python.py",
+          }
+          assert candidate["route"] == "FULL" and not candidate["enforced"]
+          assert {entry["path"] for entry in candidate["paths"]} == expected
+          assert docs["route"] == "LIGHT" and docs["static_checks"]["result"] == "PASS"
+          assert not docs["enforced"]
+          PY
+      - name: Run existing security policy and secret scan
+        working-directory: backend
+        run: python tests/check_security.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and audit Node dependencies at existing threshold
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --audit-level=high --json > "$SHADOW_DIR/npm-audit.json"
+      - name: Preserve shadow evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valora-shadow-static-node
+          path: ${{ runner.temp }}/valora-ci-light-shadow/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  shadow-python-audit:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/ci-light-shadow-linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [backend, worker]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reproduce full CI Python audit in isolation
+        env:
+          SHADOW_LANE: ${{ matrix.lane }}
+          SHADOW_DIR: ${{ runner.temp }}/valora-ci-light-shadow
+        run: python "$SHADOW_SCRIPTS/audit_python.py" "$SHADOW_LANE"
+      - name: Preserve audit inventory and observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valora-shadow-python-${{ matrix.lane }}
+          path: ${{ runner.temp }}/valora-ci-light-shadow/*.json
+          if-no-files-found: error
+          retention-days: 7
