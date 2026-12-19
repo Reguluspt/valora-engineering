@@ -31,7 +31,7 @@ const sourceRows: ProjectAssetImportStagingRowResponse[] = [
 ];
 const drafts = () => sourceRows.map(draftFromStaging);
 
-function mount(options: { lines?: AnalysisDraft[]; disabled?: boolean; snapshot?: PreliminaryAnalysisReadResponse; presentation?: AnalysisPresentation; onConditionChange?: (row: number, field: "vat" | "delivery", value: string) => void; collapseSidebar?: () => void; localSourceDrafts?: boolean } = {}) {
+function mount(options: { lines?: AnalysisDraft[]; disabled?: boolean; dataVerified?: boolean; snapshot?: PreliminaryAnalysisReadResponse; presentation?: AnalysisPresentation; onConditionChange?: (row: number, field: "vat" | "delivery", value: string) => void; collapseSidebar?: () => void; localSourceDrafts?: boolean; sourceDraftStorage?: SourceDraftStorage } = {}) {
   const onUpdateDraft = vi.fn();
   const onViewedCountChange = vi.fn();
   const headingFocus = vi.fn();
@@ -39,9 +39,9 @@ function mount(options: { lines?: AnalysisDraft[]; disabled?: boolean; snapshot?
   let renderer: ReturnType<typeof create>;
   act(() => {
     renderer = create(<SidebarCollapseContext.Provider value={options.collapseSidebar}><PreliminaryAnalysisWorkspace drafts={options.lines ?? drafts()} sourceRows={sourceRows}
-      disabled={options.disabled ?? false} snapshot={options.snapshot} onUpdateDraft={onUpdateDraft}
+      disabled={options.disabled ?? false} dataVerified={options.dataVerified} snapshot={options.snapshot} onUpdateDraft={onUpdateDraft}
       onViewedCountChange={onViewedCountChange} presentation={options.presentation}
-      onReferenceConditionChange={options.onConditionChange} localSourceDrafts={options.localSourceDrafts} /></SidebarCollapseContext.Provider>, {
+      onReferenceConditionChange={options.onConditionChange} localSourceDrafts={options.localSourceDrafts} sourceDraftStorage={options.sourceDraftStorage} /></SidebarCollapseContext.Provider>, {
       createNodeMock: (element) => element.type === "h2" ? { focus: headingFocus }
         : element.type === "button" && element.props["aria-label"]?.startsWith("Xem chi tiết dòng") ? { focus: rowFocus }
           : null,
@@ -497,7 +497,7 @@ describe("PreliminaryAnalysisWorkspace presentation", () => {
     expect(origin()).toBe("pointer");
     expect(headingFocus).toHaveBeenCalledWith({ preventScroll: true });
     expect(onViewedCountChange).toHaveBeenLastCalledWith(1);
-    act(() => renderer.root.findAllByType("button").find(node => node.children.includes("Tiếp theo →"))!.props.onClick({ detail: 0 }));
+    act(() => sourceButton(renderer, "Tiếp theo cần xử lý").props.onClick({ detail: 0 }));
     expect(origin()).toBe("keyboard");
     expect(renderer.root.findByType("h2").children).toEqual(["Máy bơm"]);
     expect(onViewedCountChange).toHaveBeenLastCalledWith(2);
@@ -508,19 +508,109 @@ describe("PreliminaryAnalysisWorkspace presentation", () => {
     expect(onUpdateDraft).not.toHaveBeenCalled();
   });
 
-  it("keeps 150 rows bounded and navigates across the visible page boundary", () => {
+  it("skips nonmatching results and changes pages without clearing filters or wrapping", () => {
     const lines = Array.from({ length: 150 }, (_, index) => ({
-      ...draftFromStaging(sourceRows[0]), identity: `Tài sản ${index + 1}`, source_row_number: index + 101,
+      ...draftFromStaging(sourceRows[0]), staging_row_id: `row-${index}`, identity: `Tài sản ${index + 1}`,
+      source_row_number: index + 101, proposed_unit_price: index === 50 ? "0" : "",
     }));
-    const { renderer } = mount({ lines });
+    const { renderer, onUpdateDraft } = mount({ lines });
+    search(renderer, "tài sản");
+    act(() => sourceButton(renderer, "Thiếu đơn giá đề xuất").props.onClick());
     expect(renderer.root.findAllByType("tbody")[0].findAllByType("tr")).toHaveLength(50);
     selectRow(renderer, 150);
-    act(() => renderer.root.findAllByType("button").find(node => node.children.includes("Tiếp theo →"))!.props.onClick({ detail: 0 }));
-    expect(renderer.root.findByType("h2").children).toEqual(["Tài sản 51"]);
-    act(() => renderer.root.findAllByType("button").find(node => node.children.includes("Hiển thị dòng đang chọn"))!.props.onClick());
-    expect(renderer.root.findByProps({ "data-row-source": 151 }).props["data-selected"]).toBe("true");
-    act(() => renderer.root.findAllByType("button").find(node => node.children.includes("Trang sau"))!.props.onClick());
+    act(() => sourceButton(renderer, "Tiếp theo cần xử lý").props.onClick({ detail: 0 }));
+    expect(renderer.root.findByType("h2").children).toEqual(["Tài sản 52"]);
+    expect(renderer.root.findByProps({ "data-row-source": 152 }).props["data-selected"]).toBe("true");
+    expect(sourceButton(renderer, "Thiếu đơn giá đề xuất").props["aria-pressed"]).toBe(true);
+    expect(renderer.root.findByProps({ "aria-label": "Tìm trong danh mục phân tích" }).findByType("input").props.value).toBe("tài sản");
+    act(() => sourceButton(renderer, "Tài sản trước").props.onClick({ detail: 0 }));
+    expect(renderer.root.findByProps({ "data-row-source": 150 }).props["data-selected"]).toBe("true");
+    act(() => sourceButton(renderer, "Trang sau").props.onClick());
+    act(() => sourceButton(renderer, "Trang sau").props.onClick());
     expect(renderer.root.findByProps({ "data-row-source": 250 }).children[0].props.children).toBe(150);
+    selectRow(renderer, 250);
+    expect(sourceButton(renderer, "Tiếp theo cần xử lý").props.disabled).toBe(true);
+    expect(JSON.stringify(renderer.toJSON())).toContain("Không còn tài sản cần xử lý.");
+    expect(onUpdateDraft).not.toHaveBeenCalled();
+  });
+
+  it("combines the quick filters with search and distinguishes zero from an empty price", () => {
+    const lines = Array.from({ length: 12 }, (_, index) => ({
+      ...draftFromStaging(sourceRows[0]), staging_row_id: `row-${index}`, source_row_number: index + 1,
+      identity: index < 6 ? "Máy bơm" : "Máy cắt", proposed_unit_price: index % 3 === 0 ? "0" : "",
+      has_unresolved_blocking_line: index === 0 || index === 8,
+    }));
+    const { renderer } = mount({ lines });
+    search(renderer, "MÁY BƠM");
+    act(() => sourceButton(renderer, "Thiếu đơn giá đề xuất").props.onClick());
+    const rows = () => renderer.root.findByType("tbody").findAllByType("tr").map((row) => row.props["data-row-source"]);
+    expect(rows()).toEqual([2, 3, 5, 6]);
+    expect(JSON.stringify(renderer.toJSON())).toContain("4 / 12 tài sản khớp");
+    act(() => sourceButton(renderer, "Còn vướng mắc").props.onClick());
+    expect(rows()).toEqual([1]);
+    act(() => sourceButton(renderer, "Tất cả").props.onClick());
+    expect(rows()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("uses the existing unreviewed predicate for next action when all rows are shown", () => {
+    const lines = drafts();
+    lines[1].human_line_confirmed = true;
+    const { renderer, onUpdateDraft } = mount({ lines });
+    selectRow(renderer, 17);
+    act(() => sourceButton(renderer, "Tiếp theo cần xử lý").props.onClick({ detail: 0 }));
+    expect(renderer.root.findByType("h2").children).toEqual(["Máy ép"]);
+    expect(renderer.root.findByType("tbody").findAllByType("tr")).toHaveLength(3);
+    expect(onUpdateDraft).not.toHaveBeenCalled();
+  });
+
+  it("shows unknown counts and prevents navigation when the read is unverified", () => {
+    const { renderer } = mount({ dataVerified: false });
+    expect(sourceButton(renderer, "Thiếu đơn giá đề xuất").props.disabled).toBe(true);
+    search(renderer, "không có kết quả");
+    const content = JSON.stringify(renderer.toJSON());
+    expect(content).toContain("Chưa xác minh số lượng");
+    expect(content).not.toContain("Không có dòng phù hợp");
+  });
+
+  it("holds navigation and preserves draft inputs through failed local save and retry", async () => {
+    const { pendingUrls, error, ...draft } = newSourceDraft("https://example.com/quote");
+    const save = vi.fn<SourceDraftStorage["save"]>()
+      .mockRejectedValueOnce(new Error("Storage denied"))
+      .mockResolvedValueOnce({ version: 2, verified: true });
+    const storage: SourceDraftStorage = {
+      scope: "test", load: async () => [{ row: 17, version: 1, draft: { ...draft, price: "12", images: [] } }],
+      save, remove: async () => {},
+    };
+    vi.useFakeTimers();
+    let view: ReturnType<typeof mount> | undefined;
+    try {
+      view = mount({ localSourceDrafts: true, sourceDraftStorage: storage });
+      const { renderer, onUpdateDraft } = view;
+      await act(async () => {});
+      selectRow(renderer, 17);
+      const expandSource = sourceButton(renderer, "Xem chi tiết nguồn giá 01");
+      if (expandSource) act(() => expandSource.props.onClick());
+      const price = () => renderer.root.findByProps({ className: "analysis-source-editor" }).findByType("input");
+      const next = () => sourceButton(renderer, "Tiếp theo cần xử lý");
+      act(() => price().props.onChange({ target: { value: "13" } }));
+      expect(next().props.disabled).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      expect(price().props.value).toBe("13");
+      expect(renderer.root.findByType("h2").children).toEqual(["Máy cắt"]);
+      expect(JSON.stringify(renderer.toJSON())).toContain("Lưu bản nháp thất bại.");
+      expect(next().props.disabled).toBe(true);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(onUpdateDraft).not.toHaveBeenCalled();
+      act(() => price().props.onChange({ target: { value: "14" } }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      expect(save.mock.calls[1]).toMatchObject([17, { id: draft.id, price: "14" }, 1]);
+      expect(next().props.disabled).toBe(false);
+      act(() => next().props.onClick({ detail: 0 }));
+      expect(renderer.root.findByType("h2").children).toEqual(["Máy bơm"]);
+    } finally {
+      act(() => view?.renderer.unmount());
+      vi.useRealTimers();
+    }
   });
 
   it("shows available source fields and edits the original draft after search and selection", () => {
@@ -560,7 +650,7 @@ describe("PreliminaryAnalysisWorkspace presentation", () => {
     lines[0].human_line_confirmed = true;
     lines[2].has_unresolved_blocking_line = true;
     const { renderer, onUpdateDraft } = mount({ lines });
-    act(() => renderer.root.findByProps({ "aria-label": "Lọc trạng thái rà soát" }).findByType("select").props.onChange({ target: { value: "blocked" } }));
+    act(() => sourceButton(renderer, "Còn vướng mắc").props.onClick());
     expect(renderer.root.findAllByProps({ "data-row-source": 42 })).toHaveLength(0);
     selectRow(renderer, 92);
     expect(input(renderer, "human_line_confirmed").props.disabled).toBe(true);

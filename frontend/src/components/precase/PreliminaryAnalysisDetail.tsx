@@ -21,7 +21,7 @@ export function AnalysisLineStatus({ line, completed = false }: { line: Analysis
 }
 
 export function PreliminaryAnalysisDetail({ line, source, completed, disabled, headingRef, outsidePage,
-  onChange, onBack, onReveal, open, modal, presentation, position, count, onPrevious, onNext, onReferenceConditionChange, sourceDrafts, sourceActions, localSourceDrafts, tab, onTabChange }: {
+  onChange, onBack, onReveal, open, modal, presentation, position, count, onPrevious, onNext, navigationNotice, onReferenceConditionChange, sourceDrafts, sourceActions, localSourceDrafts, tab, onTabChange }: {
   sourceDrafts: SourceDraft[];
   sourceActions: ReturnType<typeof useAnalysisSourceDrafts>;
   localSourceDrafts: boolean;
@@ -41,8 +41,9 @@ export function PreliminaryAnalysisDetail({ line, source, completed, disabled, h
   presentation: AnalysisAssetPresentation;
   position: number;
   count: number;
-  onPrevious: (keyboard?: boolean) => void;
-  onNext: (keyboard?: boolean) => void;
+  onPrevious?: (keyboard?: boolean) => void;
+  onNext?: (keyboard?: boolean) => void;
+  navigationNotice?: string;
   onReferenceConditionChange?: (field: "vat" | "delivery", value: string) => void;
 }) {
   const { modalAttributes } = useModalAttributes({ trapFocus: true, legacyTrapFocus: true });
@@ -134,9 +135,9 @@ export function PreliminaryAnalysisDetail({ line, source, completed, disabled, h
         </section>
         <section hidden={tab !== "history"} aria-label="Lịch sử chỉnh sửa">{presentation.history?.length ? presentation.history.map((entry, index) => <div className="analysis-history-entry" key={index}><p>{entry.text}<small>{entry.time}</small></p></div>) : <div className="analysis-source-empty"><strong>Chưa có lịch sử cho dòng này</strong><p>API phân tích chưa cung cấp lịch sử chỉnh sửa từng dòng.</p></div>}</section>
       </div>
-      <footer className="analysis-panel-footer"><span>{observed ? "Đã mở xem chi tiết" : completed ? "Bản đã chốt · chỉ xem" : "Nháp · chưa chốt máy chủ"}</span><div>
-        <Button appearance="subtle" aria-label="Tài sản trước" disabled={position === 0} onClick={(event) => onPrevious(!event?.detail)}>‹</Button>
-        <Button appearance="primary" disabled={position + 1 >= count} onClick={(event) => onNext(!event?.detail)}>Tiếp theo →</Button>
+      <footer className="analysis-panel-footer"><span role="status">{navigationNotice ?? (observed ? "Đã mở xem chi tiết" : completed ? "Bản đã chốt · chỉ xem" : "Nháp · chưa chốt máy chủ")}</span><div>
+        <Button appearance="subtle" aria-label="Tài sản trước" disabled={!onPrevious} onClick={(event) => onPrevious?.(!event?.detail)}>‹</Button>
+        <Button appearance="primary" disabled={!onNext} onClick={(event) => onNext?.(!event?.detail)}>{completed ? "Tiếp theo →" : "Tiếp theo cần xử lý"}</Button>
       </div></footer>
     </aside>
   </>;
