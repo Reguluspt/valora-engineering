@@ -322,6 +322,9 @@ function ResolvedPreliminaryAnalysis({
         quarantine.current = true;
         setQuarantined(true);
       } else if (!draftDirty.current && !quarantine.current) {
+        if (fingerprint.current !== null && fingerprint.current !== nextFingerprint) {
+          setWorkspaceVersion((version) => version + 1);
+        }
         fingerprint.current = nextFingerprint;
         setDrafts(blockedReason || !analysisOwner(verified) ? [] : rows.map(draftFromStaging));
       }
@@ -551,12 +554,12 @@ function ResolvedPreliminaryAnalysis({
         <>
           <div className="valora-message valora-message--success precase-analysis-completed" data-analysis-state="completed">
             <strong>Đã chốt phân tích sơ bộ · phiên bản {completed.version}</strong>
-            <span>Bản phân tích bất biến hiện hành · {completed.line_manifest.length} dòng đã được xác nhận.</span>
+            <span>{loadState === "ready" ? `Bản phân tích bất biến hiện hành · ${completed.line_manifest.length} dòng đã được xác nhận.` : "Đang hiển thị bản đã chốt gần nhất đã tải."}</span>
           </div>
           {!data.caseState.preliminary.official_intake_commit_id && currentOwner.current && !attemptBlocked && !quarantined &&
             typeof base === "number" && base === completed.version && loadState === "ready" &&
             <button className="valora-button valora-button--secondary" onClick={() => { clearDraft(); setRevising(true); }} type="button">Rà soát phiên bản phân tích mới</button>}
-          <PreliminaryAnalysisWorkspace key={completed.id} drafts={[]} sourceRows={[]} snapshot={completed}
+          <PreliminaryAnalysisWorkspace key={completed.id} drafts={[]} sourceRows={[]} snapshot={completed} dataVerified={loadState === "ready"}
             disabled onUpdateDraft={updateDraft} initialDetailOpen presentation={{ projectCode: projectRef, catalogName: "Bản phân tích đã chốt" }} onSummary={() => onNavigate(projectPreliminaryCompletionPath(projectRef))} />
         </>
       ) : data.blockedReason ? (
@@ -571,7 +574,7 @@ function ResolvedPreliminaryAnalysis({
         <>
           <div hidden={!active || loadState !== "ready" || quarantined}>
             {drafts.some((line) => !sourceQuantityValid(line.quantity)) && <p className="precase-intake-warning" role="alert">Có dòng thiếu số lượng nguồn hoặc số lượng không hợp lệ. Hãy sửa ánh xạ hoặc tệp nguồn trước khi chốt.</p>}
-            <PreliminaryAnalysisWorkspace key={workspaceVersion} drafts={drafts} sourceRows={data.rows}
+            <PreliminaryAnalysisWorkspace key={workspaceVersion} drafts={drafts} sourceRows={data.rows} dataVerified={loadState === "ready" && !quarantined}
               disabled={busy || attemptBlocked || loadState !== "ready" || confirmOpen || !currentOwner.current}
               onUpdateDraft={updateDraft} initialDetailOpen presentation={{ projectCode: projectRef, catalogName: "Danh mục từ nguồn hiện hành" }} onSummary={() => onNavigate(projectPreliminaryCompletionPath(projectRef))} />
           </div>
