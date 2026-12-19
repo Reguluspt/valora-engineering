@@ -12,6 +12,8 @@ Navigation index; this file does not replace design authority or acceptance evid
 
 Use [Valora Session Handoff](../.agents/skills/valora-session-handoff/SKILL.md) when a task crosses sessions or loses context. Verify the checkpoint, then check live authority before resuming. Read the [PM Playbook §3.1](plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#31-pm-context-first-handoff-continuity-and-continuous-learning) for continuity and the [Agent Operating Protocol](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states) to choose direct delivery or a complete Dev handoff.
 
+After a CI completion notice, use the [async CI readback procedure](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to verify the run, exact commit and mandatory evidence before advancing the gate.
+
 ### Upload and Mapping Excel
 
 - **Pre-case: upload, then confirm mapping, then create staging rows.** Upload stores the workbook source; it does not create staging rows. The user explicitly confirms the column mapping, then runs a separate action to create staging rows. Reusable customer mapping memory is advisory. Start with [ADR 0047](adr/0047-authoritative-column-mapping-selection-and-recovery.md) (D1–D6), [G1.1K Pre-case evidence](implementation/G11K_PRECASE_PRODUCT_CLOSURE_E2E_EVIDENCE.md), and the [mapping API tests](../backend/tests/test_g11g_column_mapping_api.py) and [mapping authority PostgreSQL tests](../backend/tests/test_g11h_f0_mapping_authority_postgresql.py). [ADR 0030](adr/0030-versioned-column-mapping-memory-and-adaptive-workbook-intake.md) is background on reusable memory.
