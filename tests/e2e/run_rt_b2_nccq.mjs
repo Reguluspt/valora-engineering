@@ -2,49 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { startChromium } from "./chromium_startup.mjs";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const input = JSON.parse(Buffer.concat(chunks));
 assert.match(input.origin, /^http:\/\/127\.0\.0\.1:4672\d$/);
 assert.ok(input.browser && input.profile && input.login && input.target);
-
-const browser = spawn(input.browser, [
-  ...(input.office ? ["--incognito"] : ["--headless=new"]), "--remote-debugging-pipe", `--user-data-dir=${input.profile}`,
-  "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-extensions",
-  "--disable-default-apps", "--disable-component-update",
-  "--window-size=1440,1000", "about:blank",
-], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: !input.office });
-
-const pending = new Map();
-let serial = 0;
-let frame = Buffer.alloc(0);
-browser.stdio[4].on("data", (chunk) => {
-  frame = Buffer.concat([frame, chunk]);
-  for (let end = frame.indexOf(0); end >= 0; end = frame.indexOf(0)) {
-    const response = JSON.parse(frame.subarray(0, end));
-    frame = frame.subarray(end + 1);
-    const request = pending.get(response.id);
-    if (!request) continue;
-    pending.delete(response.id);
-    clearTimeout(request.timeout);
-    if (response.error) request.reject(new Error(`Chromium rejected ${request.method}`));
-    else request.resolve(response.result);
-  }
-});
-browser.on("error", (error) => {
-  for (const request of pending.values()) request.reject(error);
-});
-browser.stdio[3].on("error", () => { /* Process exit is reported by pending calls and cleanup. */ });
-
-function send(method, params = {}, sessionId) {
-  return new Promise((resolve, reject) => {
-    const id = ++serial;
-    const timeout = setTimeout(() => { pending.delete(id); reject(new Error(`Chromium timed out on ${method}`)); }, 12_000);
-    pending.set(id, { method, resolve, reject, timeout });
-    browser.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
-  });
-}
 
 async function eventually(check, description) {
   for (let index = 0; index < 140; index += 1) {
@@ -57,14 +21,10 @@ async function eventually(check, description) {
 const editCells = 'td[data-row-id][data-slot-id]';
 const cellNumbers = `${editCells} .nccq-amount`;
 
+const browser = await startChromium(input);
+const { send, page } = browser;
+
 try {
-  const { targetInfos } = await send("Target.getTargets");
-  const target = targetInfos.find((page) => page.type === "page");
-  assert.ok(target);
-  const { sessionId } = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
-  const page = (method, params) => send(method, params, sessionId);
-  await page("Page.bringToFront");
-  await page("Emulation.setFocusEmulationEnabled", { enabled: true });
   async function evaluate(fn, ...args) {
     const response = await page("Runtime.evaluate", {
       expression: `(${fn.toString()})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true,
@@ -292,17 +252,14 @@ try {
   await eventually(() => evaluate(() => !document.querySelector('[role="grid"]')
     && document.querySelector(".nccq-preparation")?.getAttribute("aria-busy") === "false"), "Reload exposed a revoked grid");
   console.log(JSON.stringify({ source: input.sha, tree: input.tree, chromium: true, rows: input.target.rows, clipboards: clipboardProofs,
+    chromium_startup: browser.startup,
     rejected_word_html: badHtml.map(([name]) => name), keyboard_range_focus_mode: true, logout_revocation: true,
     persisted_cells: expected.length, actual_coverage: snapshot.actual_coverage, snapshot_sha256: snapshot.snapshot_sha256 }));
-} finally {
-  if (browser.exitCode === null && browser.pid) {
-    const exited = once(browser, "exit");
-    try { await Promise.race([send("Browser.close"), exited]); } catch { browser.kill(); }
-    await Promise.race([exited, delay(1500)]);
-    if (browser.exitCode === null) browser.kill();
-  }
-  for (const request of pending.values()) clearTimeout(request.timeout);
+} catch (error) {
+  await browser.close();
+  throw error;
 }
+assert.ok(await browser.close(), "Chromium test process did not stop");
 
 async function readOfficeClipboard(kind, rows) {
   assert.equal(process.platform, "win32");

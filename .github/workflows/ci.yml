@@ -170,6 +170,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        if: env.VALORA_CI_ROUTE == 'FULL'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Preflight Chromium startup
+        if: env.VALORA_CI_ROUTE == 'FULL'
+        run: |
+          browser="$(command -v google-chrome || command -v chromium)"
+          test -x "$browser"
+          "$browser" --version
+          node --test ../tests/e2e/chromium_startup.test.mjs
+          node ../tests/e2e/run_chromium_preflight.mjs "$browser" "$RUNNER_TEMP"
+          printf 'VALORA_NCCQ_CHROMIUM=%s\n' "$browser" >> "$GITHUB_ENV"
       - name: Start RustFS (S3-compatible object storage)
         if: env.VALORA_CI_ROUTE == 'FULL'
         run: |
@@ -284,21 +299,13 @@ jobs:
           S3_REGION: us-east-1
           RUNNER_TEMP: ${{ runner.temp }}
         run: python ../.github/scripts/sec001_pg_fixture.py regression
-      - uses: actions/setup-node@v4
-        if: env.VALORA_CI_ROUTE == 'FULL'
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Build isolated NCCQ browser entry
         if: env.VALORA_CI_ROUTE == 'FULL'
         working-directory: frontend
         run: |
           npm ci
           node node_modules/vite/bin/vite.js build --config tests/nccq/vite.config.ts --outDir "$RUNNER_TEMP/valora-nccq"
-          browser="$(command -v google-chrome || command -v chromium)"
-          test -x "$browser"
-          printf 'VALORA_NCCQ_CHROMIUM=%s\nVALORA_NCCQ_ASSETS=%s\n' "$browser" "$RUNNER_TEMP/valora-nccq" >> "$GITHUB_ENV"
+          printf 'VALORA_NCCQ_ASSETS=%s\n' "$RUNNER_TEMP/valora-nccq" >> "$GITHUB_ENV"
       - name: Run mandatory SEC-001 PostgreSQL16 tenant and migration tests
         if: env.VALORA_CI_ROUTE == 'FULL'
         env:

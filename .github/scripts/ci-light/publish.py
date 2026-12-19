@@ -48,6 +48,7 @@ FULL = LIGHT | {
         "Run Alembic migration smoke tests",
         "Verify single migration head",
         "Verify SRV-0 required dependency readiness without AI/providers",
+        "Preflight Chromium startup",
         "Run backend tests",
         "Build isolated NCCQ browser entry",
         "Run mandatory SEC-001 PostgreSQL16 tenant and migration tests",
