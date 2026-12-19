@@ -65,10 +65,11 @@ FULL = LIGHT | {
 }
 
 
-def request(path, token, *, json_body=None, limit=MAX_ARCHIVE):
+def request(path, token, *, method=None, json_body=None, limit=MAX_ARCHIVE):
     req = Request(
         f"https://api.github.com/repos/{REPO}/{path}",
         data=None if json_body is None else json.dumps(json_body).encode(),
+        method=method,
         headers={
             "Accept": "application/vnd.github+json",
             "Content-Type": "application/json",
@@ -218,6 +219,16 @@ def validate_run(run, subject, repo, allow_light):
     return route
 
 
+def check_identity(check):
+    return (
+        check["id"],
+        check["app"]["id"],
+        check["name"],
+        check["head_sha"],
+        check["external_id"],
+    )
+
+
 def publish(subject, run, conclusion, message):
     head = subject["head"]["sha"]
     current = get(f"pulls/{subject['number']}")
@@ -270,17 +281,33 @@ def publish(subject, run, conclusion, message):
             request("check-runs", os.environ["APP_TOKEN"], json_body=payload)
         )
     )
-    check = get(f"check-runs/{int(result['id'])}")
-    require(
-        (
-            check["app"]["id"],
-            check["name"],
-            check["status"],
-            check["head_sha"],
-            check["conclusion"],
-            check["external_id"],
+    check_id = int(result["id"])
+    path = f"check-runs/{check_id}"
+    expected_identity = (check_id, APP_ID, "valora-ci", head, external_id)
+    check = get(path)
+    if (
+        existing
+        and conclusion == "failure"
+        and (check["status"], check["conclusion"]) != ("completed", "failure")
+    ):
+        require(
+            check_identity(check) == expected_identity,
+            "Existing App check identity differs before update",
         )
-        == (APP_ID, "valora-ci", "completed", head, conclusion, external_id),
+        request(
+            path,
+            os.environ["APP_TOKEN"],
+            method="PATCH",
+            json_body={
+                "status": "completed",
+                "conclusion": "failure",
+                "output": payload["output"],
+            },
+        )
+        check = get(path)
+    require(
+        check_identity(check) == expected_identity
+        and (check["status"], check["conclusion"]) == ("completed", conclusion),
         "App check readback differs from the verified result",
     )
     print(f"App check {check['id']} {conclusion} for PR #{subject['number']} at {head}")
