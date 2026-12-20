@@ -18,11 +18,27 @@ from fastapi import HTTPException
 from lxml import etree
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.audit import log_audit_event
 from app.db.mixins import utc_now
 from app.modules.document_workspace.application import document_storage_service as storage_service
-from app.modules.document_workspace.domain.document_blob_store import DocumentBlobStore
+from app.modules.document_workspace.domain.document_blob_store import (
+    ChecksumVerificationStatus,
+    CleanupStatus,
+    CreateImmutableStatus,
+    DocumentBlobStore,
+    ObjectObservationStatus,
+)
+from app.modules.document_workspace.models import (
+    DocumentRecord,
+    DocumentRevision,
+    DocumentRevisionCurrentHead,
+    DocumentStorageCandidate,
+    DocumentStorageExecutionIntent,
+    DocumentStorageExecutionState,
+    StorageObjectBinding,
+)
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest
 from app.modules.project_master_data.application.case_cutover_authority import CutoverIdentity, authorize
 from app.modules.project_master_data.application.nccq_commands import prepare_quote_data_snapshot
@@ -583,6 +599,424 @@ def _receipt_body(
     }
 
 
+def _idempotency_key(command: QuoteCandidateCommand) -> str:
+    return f"docq-quote-candidate:{command.command_id}"
+
+
+def _request_sha256(
+    command: QuoteCandidateCommand,
+    *,
+    decision_sha256: str,
+    plan_sha256: str,
+    candidate_content_sha256: str,
+) -> str:
+    return canonical_digest({
+        "schema": "docq-quote-candidate-request-v1",
+        "contract_version": DOCQ_CANDIDATE_CONTRACT,
+        "command": command.model_dump(mode="json"),
+        "decision_sha256": decision_sha256,
+        "plan_sha256": plan_sha256,
+        "candidate_content_sha256": candidate_content_sha256,
+    })
+
+
+@dataclass(frozen=True)
+class _OwnedCreatedObject:
+    object_key: str
+    content_sha256: str
+    byte_length: int
+    provider_object_version: str | None
+
+
+class _CreatedObjectWatcher:
+    """Narrow provider wrapper tracking only an object this command confirmed created."""
+
+    def __init__(self, blob_store: DocumentBlobStore) -> None:
+        self.blob_store = blob_store
+        self.provider_kind = blob_store.provider_kind
+        self.created: _OwnedCreatedObject | None = None
+
+    async def create_immutable(
+        self,
+        *,
+        object_key: str,
+        content,
+        byte_length: int,
+        expected_sha256: str,
+    ):
+        result = await self.blob_store.create_immutable(
+            object_key=object_key,
+            content=content,
+            byte_length=byte_length,
+            expected_sha256=expected_sha256,
+        )
+        if result.status == CreateImmutableStatus.CREATED and self.created is None:
+            self.created = _OwnedCreatedObject(
+                object_key=object_key,
+                content_sha256=expected_sha256,
+                byte_length=byte_length,
+                provider_object_version=result.provider_object_version,
+            )
+        return result
+
+    async def observe(self, *, object_key: str):
+        return await self.blob_store.observe(object_key=object_key)
+
+    async def verify_checksum(
+        self, *, object_key: str, expected_sha256: str, expected_byte_length: int
+    ):
+        return await self.blob_store.verify_checksum(
+            object_key=object_key,
+            expected_sha256=expected_sha256,
+            expected_byte_length=expected_byte_length,
+        )
+
+    async def delete_uncommitted_or_expire(self, *, object_key: str, expected_sha256: str):
+        return await self.blob_store.delete_uncommitted_or_expire(
+            object_key=object_key, expected_sha256=expected_sha256
+        )
+
+
+def _replay_existing_candidate(
+    db: Session,
+    *,
+    request,
+    project_id: UUID,
+    command: QuoteCandidateCommand,
+    identity: CutoverIdentity | None = None,
+) -> dict | None:
+    if identity is None:
+        identity = authorize(
+            db, request, project_id, workbench_id=command.workbench_session_id,
+            required=PROJECT_EDIT, mutation=True,
+        )
+    org_id = identity.organization_id
+    _require(identity.workbench_session_id == command.workbench_session_id, "docq_replay_conflict")
+    project = db.scalar(
+        select(Project)
+        .where(Project.id == project_id, Project.organization_id == org_id)
+        .execution_options(populate_existing=True)
+    )
+    _require(project is not None, "docq_project_unavailable", 404)
+    intent = db.scalar(
+        select(DocumentStorageExecutionIntent)
+        .where(
+            DocumentStorageExecutionIntent.organization_id == org_id,
+            DocumentStorageExecutionIntent.idempotency_key == _idempotency_key(command),
+        )
+        .execution_options(populate_existing=True)
+    )
+    if intent is None:
+        return None
+    _require(intent.project_id == project_id, "docq_replay_scope_mismatch")
+    _require(
+        intent.requested_by_user_id == identity.actor_user_id,
+        "docq_replay_actor_mismatch",
+    )
+    _require(
+        intent.intent_kind == "INITIAL_REVISION"
+        and intent.expected_revision_id is None
+        and intent.expected_document_revision == 0,
+        "docq_replay_integrity_failed",
+    )
+    candidate = db.scalar(
+        select(DocumentStorageCandidate)
+        .where(
+            DocumentStorageCandidate.organization_id == org_id,
+            DocumentStorageCandidate.execution_intent_id == intent.id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    _require(candidate is not None, "docq_replay_incomplete")
+    expected_request_sha256 = _request_sha256(
+        command,
+        decision_sha256=intent.decision_digest_sha256,
+        plan_sha256=intent.plan_digest_sha256,
+        candidate_content_sha256=candidate.content_sha256,
+    )
+    _require(
+        expected_request_sha256 == intent.request_digest_sha256,
+        "idempotency_key_reused",
+    )
+    expected_object_key = (
+        f"{org_id.hex}/{project_id.hex}/{intent.document_id.hex}/{intent.id.hex}.docx"
+    )
+    _require(
+        candidate.content_sha256 == intent.expected_content_sha256
+        and candidate.byte_length > 0
+        and candidate.provider_kind in {"fake", "local"}
+        and candidate.storage_profile_id == DOCQ_STORAGE_PROFILE_ID
+        and candidate.container_name == DOCQ_CONTAINER_NAME
+        and candidate.media_type == DOCQ_MEDIA_TYPE
+        and candidate.generator_version == DOCQ_GENERATOR_VERSION
+        and candidate.object_key == expected_object_key,
+        "docq_replay_integrity_failed",
+    )
+    state = db.scalar(
+        select(DocumentStorageExecutionState)
+        .where(
+            DocumentStorageExecutionState.organization_id == org_id,
+            DocumentStorageExecutionState.execution_intent_id == intent.id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    _require(
+        state is not None
+        and state.current_state == "FINALIZED"
+        and state.project_id == project_id
+        and state.document_id == intent.document_id,
+        "docq_replay_incomplete",
+    )
+    binding = db.scalar(
+        select(StorageObjectBinding)
+        .where(
+            StorageObjectBinding.organization_id == org_id,
+            StorageObjectBinding.execution_intent_id == intent.id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    _require(binding is not None, "docq_replay_incomplete")
+    _require(
+        (
+            binding.project_id,
+            binding.document_id,
+            binding.storage_candidate_id,
+            binding.storage_profile_id,
+            binding.container_name,
+            binding.provider_kind,
+            binding.object_key,
+            binding.content_sha256,
+            binding.byte_length,
+            binding.checksum_algorithm,
+            binding.retention_policy_code,
+        )
+        == (
+            project_id,
+            intent.document_id,
+            candidate.id,
+            candidate.storage_profile_id,
+            candidate.container_name,
+            candidate.provider_kind,
+            candidate.object_key,
+            candidate.content_sha256,
+            candidate.byte_length,
+            "SHA256",
+            DOCQ_RETENTION_POLICY_CODE,
+        ),
+        "docq_replay_integrity_failed",
+    )
+    document = db.get(
+        DocumentRecord, intent.document_id, populate_existing=True
+    )
+    _require(
+        document is not None
+        and document.organization_id == org_id
+        and document.project_id == project_id
+        and document.document_type == DOCQ_DOCUMENT_TYPE
+        and document.created_by_user_id == identity.actor_user_id,
+        "docq_replay_integrity_failed",
+    )
+    revision = db.get(
+        DocumentRevision, binding.document_revision_id, populate_existing=True
+    )
+    _require(
+        revision is not None
+        and revision.organization_id == org_id
+        and revision.project_id == project_id
+        and revision.document_id == intent.document_id
+        and revision.document_revision == 1
+        and revision.content_checksum_sha256 == binding.content_sha256
+        and revision.data_snapshot_digest_sha256
+        == intent.initial_data_snapshot_digest_sha256
+        and revision.idempotency_key == intent.idempotency_key
+        and revision.request_digest_sha256 == intent.request_digest_sha256
+        and revision.created_by_user_id == identity.actor_user_id,
+        "docq_replay_integrity_failed",
+    )
+    head = db.scalar(
+        select(DocumentRevisionCurrentHead)
+        .where(
+            DocumentRevisionCurrentHead.organization_id == org_id,
+            DocumentRevisionCurrentHead.project_id == project_id,
+            DocumentRevisionCurrentHead.document_id == intent.document_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    _require(
+        head is not None
+        and head.current_revision_id == revision.id
+        and head.document_revision == 1,
+        "docq_replay_integrity_failed",
+    )
+    audits = db.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.organization_id == org_id,
+            AuditEvent.entity_id == revision.id,
+            AuditEvent.event_name == DOCQ_RECEIPT_EVENT,
+        )
+        .execution_options(populate_existing=True)
+    ).all()
+    _require(len(audits) == 1, "docq_receipt_unavailable")
+    audit = audits[0]
+    _require(
+        audit.organization_id == org_id
+        and audit.actor_user_id == identity.actor_user_id
+        and audit.entity_type == "DocumentRevision"
+        and audit.entity_id == revision.id
+        and audit.event_name == DOCQ_RECEIPT_EVENT
+        and audit.command_name == "GenerateQuoteCandidate"
+        and audit.correlation_id == str(command.command_id)
+        and isinstance(audit.payload, dict),
+        "docq_receipt_integrity_failed",
+    )
+    receipt = dict(audit.payload)
+    claimed = receipt.pop("receipt_sha256", None)
+    _require(
+        isinstance(claimed, str) and claimed == canonical_digest(receipt),
+        "docq_receipt_integrity_failed",
+    )
+    _require(
+        receipt.get("schema") == DOCQ_RECEIPT_SCHEMA
+        and receipt.get("contract_version") == DOCQ_CANDIDATE_CONTRACT
+        and receipt.get("command_id") == str(command.command_id)
+        and receipt.get("organization_id") == str(org_id)
+        and receipt.get("project_id") == str(project_id)
+        and receipt.get("group_id") == str(command.group_id)
+        and receipt.get("slot_id") == str(command.slot_id)
+        and receipt.get("template_version_id") == str(command.template_version_id)
+        and receipt.get("actor_user_id") == str(identity.actor_user_id)
+        and receipt.get("document_id") == str(intent.document_id)
+        and receipt.get("document_revision") == 1
+        and receipt.get("revision_id") == str(revision.id)
+        and receipt.get("execution_intent_id") == str(intent.id)
+        and receipt.get("binding_id") == str(binding.id)
+        and receipt.get("receipt_id") == str(audit.id)
+        and receipt.get("data_snapshot_sha256")
+        == intent.initial_data_snapshot_digest_sha256
+        and receipt.get("candidate_content_sha256") == candidate.content_sha256
+        and receipt.get("candidate_byte_length") == candidate.byte_length
+        and receipt.get("plan_sha256") == intent.plan_digest_sha256
+        and receipt.get("decision_sha256") == intent.decision_digest_sha256
+        and receipt.get("request_sha256") == intent.request_digest_sha256
+        and receipt.get("request_sha256") == expected_request_sha256
+        and type(receipt.get("line_count")) is int
+        and receipt["line_count"] > 0
+        and receipt.get("actual_coverage") == 0
+        and receipt.get("auto_sent") is False
+        and receipt.get("auto_accepted") is False
+        and receipt.get("status") == "CANDIDATE_RECORDED"
+        and receipt.get("confirmation_status") == "PREPARED_FOR_COMPANY_CONFIRMATION"
+        and receipt.get("company_code") == DOCQ_PILOT_COMPANY_CODE,
+        "docq_receipt_integrity_failed",
+    )
+    _require(
+        _request_sha256(
+            command,
+            decision_sha256=receipt["decision_sha256"],
+            plan_sha256=receipt["plan_sha256"],
+            candidate_content_sha256=receipt["candidate_content_sha256"],
+        )
+        == receipt["request_sha256"],
+        "docq_receipt_integrity_failed",
+    )
+    return {**receipt, "receipt_sha256": claimed, "replayed": True}
+
+
+def _session_factory_engine(session_factory):
+    bind = getattr(session_factory, "kw", {}).get("bind")
+    if bind is None:
+        with session_factory() as probe:
+            bind = probe.get_bind()
+    _require(bind is not None and hasattr(bind, "connect"), "docq_session_factory_invalid", 500)
+    return bind
+
+
+def _cleanup_unverified(reason: str) -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "error_code": "docq_rollback_cleanup_unverified",
+            "cleanup_verified": False,
+            "reason": reason,
+        },
+    )
+
+
+def _cleanup_created_object(
+    session_factory,
+    watcher: _CreatedObjectWatcher,
+) -> HTTPException | None:
+    owned = watcher.created
+    if owned is None:
+        return None
+    try:
+        with session_factory() as db:
+            binding = db.scalar(
+                select(StorageObjectBinding.id)
+                .where(
+                    StorageObjectBinding.storage_profile_id == DOCQ_STORAGE_PROFILE_ID,
+                    StorageObjectBinding.container_name == DOCQ_CONTAINER_NAME,
+                    StorageObjectBinding.object_key == owned.object_key,
+                )
+                .execution_options(populate_existing=True)
+            )
+            if binding is not None:
+                return _cleanup_unverified("binding_present")
+    except Exception:
+        return _cleanup_unverified("binding_check_unavailable")
+    try:
+        observation = run_storage(watcher.blob_store.observe(object_key=owned.object_key))
+        if observation.status == ObjectObservationStatus.ABSENT:
+            verification = run_storage(
+                watcher.blob_store.verify_checksum(
+                    object_key=owned.object_key,
+                    expected_sha256=owned.content_sha256,
+                    expected_byte_length=owned.byte_length,
+                )
+            )
+            if verification.status == ChecksumVerificationStatus.ABSENT:
+                return None
+            return _cleanup_unverified("object_verification_unavailable")
+        if observation.status != ObjectObservationStatus.PRESENT:
+            return _cleanup_unverified("object_observation_unavailable")
+        if (
+            observation.byte_length != owned.byte_length
+            or (
+                owned.provider_object_version is not None
+                and observation.provider_object_version != owned.provider_object_version
+            )
+        ):
+            return _cleanup_unverified("object_identity_changed")
+        verification = run_storage(
+            watcher.blob_store.verify_checksum(
+                object_key=owned.object_key,
+                expected_sha256=owned.content_sha256,
+                expected_byte_length=owned.byte_length,
+            )
+        )
+        if (
+            verification.status != ChecksumVerificationStatus.MATCH
+            or verification.observed_sha256 != owned.content_sha256
+            or verification.observed_byte_length != owned.byte_length
+        ):
+            return _cleanup_unverified("object_hash_unverified")
+    except Exception:
+        return _cleanup_unverified("object_verification_unavailable")
+    try:
+        cleanup = run_storage(
+            watcher.blob_store.delete_uncommitted_or_expire(
+                object_key=owned.object_key,
+                expected_sha256=owned.content_sha256,
+            )
+        )
+    except Exception:
+        return _cleanup_unverified("cleanup_outcome_unknown")
+    if cleanup.status not in {CleanupStatus.DELETED, CleanupStatus.ABSENT}:
+        return _cleanup_unverified("cleanup_rejected_or_unavailable")
+    return None
+
+
 def generate_quote_candidate(
     session_factory,
     request,
@@ -594,6 +1028,12 @@ def generate_quote_candidate(
 ) -> dict:
     """One isolated internal DOC-Q command around the existing snapshot producer."""
     command = QuoteCandidateCommand.model_validate(command)
+    with session_factory() as db:
+        replay = _replay_existing_candidate(
+            db, request=request, project_id=project_id, command=command
+        )
+    if replay is not None:
+        return replay
     snapshot_data = prepare_quote_data_snapshot(
         session_factory, request, project_id, command.workbench_session_id,
         command.group_id, command.slot_id, storage,
@@ -659,28 +1099,61 @@ def generate_quote_candidate(
         "plan_sha256": plan_sha256,
     }
     decision_sha256 = canonical_digest(decision)
-    request_body = {
-        "schema": "docq-quote-candidate-request-v1",
-        "contract_version": DOCQ_CANDIDATE_CONTRACT,
-        "command": command.model_dump(mode="json"),
-        "decision_sha256": decision_sha256,
-        "plan_sha256": plan_sha256,
-        "candidate_content_sha256": candidate_sha256,
-    }
-    request_sha256 = canonical_digest(request_body)
+    request_sha256 = _request_sha256(
+        command,
+        decision_sha256=decision_sha256,
+        plan_sha256=plan_sha256,
+        candidate_content_sha256=candidate_sha256,
+    )
     org_id = snapshot.organization_id
-    idempotency_key = f"docq-quote-candidate:{command.command_id}"
+    idempotency_key = _idempotency_key(command)
     receipt_id = uuid.uuid4()
     receipt_holder: dict[str, dict] = {}
     anchor = utc_now()
     minimum_retain_until = _ten_year_floor(anchor)
-
-    with session_factory() as db:
+    watcher = _CreatedObjectWatcher(blob_store)
+    engine = _session_factory_engine(session_factory)
+    connection = engine.connect()
+    transaction = None
+    db = None
+    commit_attempted = False
+    committed = False
+    try:
+        transaction = connection.begin()
+        if hasattr(session_factory, "kw"):
+            db = session_factory(
+                bind=connection,
+                join_transaction_mode="rollback_only",
+                autoflush=False,
+                expire_on_commit=False,
+            )
+        else:
+            db = Session(
+                bind=connection,
+                autoflush=False,
+                expire_on_commit=False,
+                join_transaction_mode="rollback_only",
+            )
         current_identity = authorize(
             db, request, project_id, workbench_id=command.workbench_session_id,
             required=PROJECT_EDIT, mutation=True,
         )
         _require(current_identity == identity, "docq_authorization_changed")
+        current_project = db.scalar(
+            select(Project)
+            .where(Project.id == project_id, Project.organization_id == org_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        _require(current_project is not None, "docq_project_unavailable", 404)
+        _require(current_project.row_version == snapshot.project.version, "docq_project_stale")
+        replay = _replay_existing_candidate(
+            db, request=request, project_id=project_id, command=command,
+            identity=current_identity,
+        )
+        if replay is not None:
+            transaction.rollback()
+            return replay
         actor = db.scalar(
             select(User)
             .where(User.id == identity.actor_user_id, User.organization_id == org_id)
@@ -722,7 +1195,7 @@ def generate_quote_candidate(
                 organization_id=org_id,
                 intent_id=intent.id,
                 content=candidate_bytes,
-                blob_store=blob_store,
+                blob_store=watcher,
             )
         )
         _require(
@@ -818,7 +1291,7 @@ def generate_quote_candidate(
             )
             receipt_holder["receipt"] = receipt
 
-        binding = storage_service.finalize_storage_revision(
+        storage_service.finalize_storage_revision(
             db,
             organization_id=org_id,
             intent_id=intent.id,
@@ -828,23 +1301,46 @@ def generate_quote_candidate(
             pre_finalization_guard=pre_finalization_guard,
             finalization_callback=finalize_callback,
         )
-
-    if "receipt" in receipt_holder:
-        return {**receipt_holder["receipt"], "replayed": False}
-    with session_factory() as db:
-        audit = db.scalar(
-            select(AuditEvent)
-            .where(
-                AuditEvent.organization_id == org_id,
-                AuditEvent.entity_id == binding.document_revision_id,
-                AuditEvent.event_name == DOCQ_RECEIPT_EVENT,
-            )
-            .order_by(AuditEvent.created_at.desc())
-            .execution_options(populate_existing=True)
-        )
-        _require(audit is not None and isinstance(audit.payload, dict), "docq_receipt_unavailable")
-        receipt = dict(audit.payload)
-        claimed = receipt.pop("receipt_sha256", None)
-        _require(claimed == canonical_digest(receipt), "docq_receipt_integrity_failed")
-        receipt["receipt_sha256"] = claimed
-        return {**receipt, "replayed": True}
+        _require("receipt" in receipt_holder, "docq_receipt_unavailable")
+        result = {**receipt_holder["receipt"], "replayed": False}
+        commit_attempted = True
+        try:
+            transaction.commit()
+        except BaseException as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "docq_commit_outcome_unknown",
+                    "commit_outcome": "UNKNOWN",
+                },
+            ) from exc
+        committed = True
+        return result
+    except BaseException as exc:
+        if commit_attempted and not committed:
+            raise
+        try:
+            if transaction is not None and transaction.is_active:
+                transaction.rollback()
+        except BaseException as rollback_exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "docq_rollback_outcome_unknown",
+                    "rollback_outcome": "UNKNOWN",
+                },
+            ) from rollback_exc
+        cleanup_error = _cleanup_created_object(session_factory, watcher)
+        if cleanup_error is not None:
+            raise cleanup_error from exc
+        raise
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+        try:
+            connection.close()
+        except Exception:
+            pass

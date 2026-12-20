@@ -18,12 +18,15 @@ from lxml import etree
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.api import auth
 from app.api.auth import hash_token, session_incarnation
 from app.db import Base
-from app.modules.document_workspace.domain.document_blob_store import InMemoryDocumentBlobStore
+from app.modules.document_workspace.domain.document_blob_store import (
+    CreateImmutableResult,
+    CreateImmutableStatus,
+    InMemoryDocumentBlobStore,
+)
 from app.modules.document_workspace.models import (
     DocumentRecord, DocumentRevision, DocumentRevisionCurrentHead,
     DocumentStorageCandidate, DocumentStorageExecutionEvent, DocumentStorageExecutionIntent,
@@ -91,10 +94,11 @@ def _fixture_bytes() -> bytes:
 
 @pytest.fixture
 def harness(tmp_path, monkeypatch):
-    del tmp_path
     monkeypatch.setattr(auth.settings, "backend_cors_origins", ORIGIN)
+    db_path = tmp_path / "docq.sqlite3"
     engine = create_engine(
-        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        f"sqlite:///{db_path.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30},
     )
 
     @event.listens_for(engine, "connect")
@@ -414,6 +418,10 @@ def _row_format_signature(row) -> list[list[str]]:
 def _assert_no_custody_writes(data: dict, blob_store: InMemoryDocumentBlobStore) -> None:
     assert all(count == 0 for count in blob_store.calls.values())
     assert blob_store._objects == {}
+    _assert_no_document_rows(data)
+
+
+def _assert_no_document_rows(data: dict) -> None:
     with data["session_factory"]() as db:
         for model in (
             DocumentRecord, DocumentRevision, DocumentRevisionCurrentHead,
@@ -623,7 +631,7 @@ def test_doc_q_command_replay_returns_same_receipt_without_duplicate_custody(
 ):
     template_bytes = _fixture_bytes()
     snapshot = _snapshot(harness, line_count=3)
-    _install_producer(monkeypatch, harness, snapshot)
+    producer_calls = _install_producer(monkeypatch, harness, snapshot)
     registry = _registry(harness, template_bytes)
     blob_store = InMemoryDocumentBlobStore()
     command = _command(harness)
@@ -632,6 +640,12 @@ def test_doc_q_command_replay_returns_same_receipt_without_duplicate_custody(
         harness["session_factory"], harness["request"], harness["project"].id,
         command, harness["source_storage"], registry, blob_store,
     )
+    assert len(producer_calls) == 2
+
+    def forbidden_replay_producer(*args, **kwargs):
+        raise AssertionError("replay must not reread the RT-B.2 snapshot producer")
+
+    monkeypatch.setattr(docq, "prepare_quote_data_snapshot", forbidden_replay_producer)
     second = docq.generate_quote_candidate(
         harness["session_factory"], harness["request"], harness["project"].id,
         command, harness["source_storage"], registry, blob_store,
@@ -709,3 +723,258 @@ def test_doc_q_template_integrity_denied_before_renderer_and_writes(
     assert denied.value.detail == expected
     assert render_calls == []
     _assert_no_custody_writes(harness, blob_store)
+
+
+def test_doc_q_guard_producer_sees_no_uncommitted_document_until_commit(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    observations: list[int] = []
+
+    def producer(
+        session_factory, request, project_id, workbench_session_id, group_id, slot_id, storage
+    ):
+        del request, project_id, workbench_session_id, group_id, slot_id, storage
+        with session_factory() as check:
+            observations.append(check.query(DocumentRecord).count())
+        return copy.deepcopy(snapshot)
+
+    monkeypatch.setattr(docq, "prepare_quote_data_snapshot", producer)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+
+    result = docq.generate_quote_candidate(
+        harness["session_factory"], harness["request"], harness["project"].id,
+        _command(harness), harness["source_storage"], registry, blob_store,
+    )
+
+    assert observations == [0, 0]
+    assert result["replayed"] is False
+    with harness["session_factory"]() as db:
+        assert db.query(DocumentRecord).count() == 1
+
+
+def test_doc_q_finalize_fault_rolls_back_all_and_cleans_own_object_then_retries(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+    command = _command(harness)
+    real_log_audit_event = docq.log_audit_event
+    fail = {"active": True}
+
+    def failing_log_audit_event(session, **kwargs):
+        if fail["active"] and kwargs.get("event_name") == docq.DOCQ_RECEIPT_EVENT:
+            raise RuntimeError("injected finalize receipt failure")
+        return real_log_audit_event(session, **kwargs)
+
+    monkeypatch.setattr(docq, "log_audit_event", failing_log_audit_event)
+
+    with pytest.raises(RuntimeError, match="injected finalize receipt failure"):
+        docq.generate_quote_candidate(
+            harness["session_factory"], harness["request"], harness["project"].id,
+            command, harness["source_storage"], registry, blob_store,
+        )
+
+    assert blob_store.calls["create"] == 1
+    assert blob_store.calls["cleanup"] == 1
+    assert blob_store._objects == {}
+    _assert_no_document_rows(harness)
+
+    fail["active"] = False
+    result = docq.generate_quote_candidate(
+        harness["session_factory"], harness["request"], harness["project"].id,
+        command, harness["source_storage"], registry, blob_store,
+    )
+    assert result["replayed"] is False
+    assert blob_store.calls["create"] == 2
+    assert blob_store.calls["cleanup"] == 1
+    assert len(blob_store._objects) == 1
+    with harness["session_factory"]() as db:
+        binding = db.get(StorageObjectBinding, UUID(result["binding_id"]))
+        assert binding is not None
+        assert hashlib.sha256(
+            blob_store.object_bytes(object_key=binding.object_key)
+        ).hexdigest() == result["candidate_content_sha256"]
+        assert db.query(DocumentRecord).count() == 1
+        assert db.query(DocumentRevision).count() == 1
+        assert db.query(StorageObjectBinding).count() == 1
+        assert db.query(AuditEvent).filter_by(
+            event_name=docq.DOCQ_RECEIPT_EVENT
+        ).count() == 1
+        assert db.get(Project, harness["project"].id).row_version == 1
+
+
+def test_doc_q_fault_after_finalize_returns_rolls_back_and_cleans_own_object(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+    real_finalize = docq.storage_service.finalize_storage_revision
+
+    def fail_after_finalize(*args, **kwargs):
+        binding = real_finalize(*args, **kwargs)
+        assert binding is not None
+        raise RuntimeError("injected failure after finalize returned")
+
+    monkeypatch.setattr(
+        docq.storage_service, "finalize_storage_revision", fail_after_finalize
+    )
+    with pytest.raises(RuntimeError, match="injected failure after finalize returned"):
+        docq.generate_quote_candidate(
+            harness["session_factory"], harness["request"], harness["project"].id,
+            _command(harness), harness["source_storage"], registry, blob_store,
+        )
+
+    assert blob_store.calls["create"] == 1
+    assert blob_store.calls["cleanup"] == 1
+    assert blob_store._objects == {}
+    _assert_no_document_rows(harness)
+
+
+def test_doc_q_unverified_cleanup_fails_closed_and_preserves_object(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+    blob_store.set_fault("cleanup", "unavailable")
+    real_log_audit_event = docq.log_audit_event
+
+    def failing_log_audit_event(session, **kwargs):
+        if kwargs.get("event_name") == docq.DOCQ_RECEIPT_EVENT:
+            raise RuntimeError("injected finalize receipt failure")
+        return real_log_audit_event(session, **kwargs)
+
+    monkeypatch.setattr(docq, "log_audit_event", failing_log_audit_event)
+    with pytest.raises(HTTPException) as failed:
+        docq.generate_quote_candidate(
+            harness["session_factory"], harness["request"], harness["project"].id,
+            _command(harness), harness["source_storage"], registry, blob_store,
+        )
+
+    assert failed.value.status_code == 503
+    assert failed.value.detail["error_code"] == "docq_rollback_cleanup_unverified"
+    assert failed.value.detail["cleanup_verified"] is False
+    assert blob_store.calls["create"] == 1
+    assert blob_store.calls["cleanup"] == 1
+    assert len(blob_store._objects) == 1
+    _assert_no_document_rows(harness)
+
+
+def test_doc_q_finalize_fault_preserves_preexisting_object_not_created_by_command(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+
+    async def preexisting_create(*, object_key, content, byte_length, expected_sha256):
+        del byte_length
+        data = b"".join([chunk async for chunk in content])
+        assert hashlib.sha256(data).hexdigest() == expected_sha256
+        blob_store.seed_object(object_key=object_key, content=data)
+        return CreateImmutableResult(CreateImmutableStatus.ALREADY_EXISTS)
+
+    monkeypatch.setattr(blob_store, "create_immutable", preexisting_create)
+    real_log_audit_event = docq.log_audit_event
+
+    def failing_log_audit_event(session, **kwargs):
+        if kwargs.get("event_name") == docq.DOCQ_RECEIPT_EVENT:
+            raise RuntimeError("injected finalize receipt failure")
+        return real_log_audit_event(session, **kwargs)
+
+    monkeypatch.setattr(docq, "log_audit_event", failing_log_audit_event)
+    with pytest.raises(RuntimeError, match="injected finalize receipt failure"):
+        docq.generate_quote_candidate(
+            harness["session_factory"], harness["request"], harness["project"].id,
+            _command(harness), harness["source_storage"], registry, blob_store,
+        )
+
+    assert blob_store.calls["cleanup"] == 0
+    assert len(blob_store._objects) == 1
+    _assert_no_document_rows(harness)
+
+
+def test_doc_q_unknown_commit_outcome_is_reported_without_cleanup(
+    harness, monkeypatch
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+
+    def fail_commit(connection):
+        del connection
+        raise RuntimeError("injected unknown commit failure")
+
+    event.listen(harness["engine"], "commit", fail_commit)
+    try:
+        with pytest.raises(HTTPException) as failed:
+            docq.generate_quote_candidate(
+                harness["session_factory"], harness["request"], harness["project"].id,
+                _command(harness), harness["source_storage"], registry, blob_store,
+            )
+    finally:
+        event.remove(harness["engine"], "commit", fail_commit)
+    assert failed.value.status_code == 503
+    assert failed.value.detail["error_code"] == "docq_commit_outcome_unknown"
+    assert blob_store.calls["create"] == 1
+    assert blob_store.calls["cleanup"] == 0
+    assert len(blob_store._objects) == 1
+
+
+@pytest.mark.parametrize("tamper", ["changed_command", "receipt"])
+def test_doc_q_replay_rejects_changed_request_or_tampered_receipt(
+    harness, monkeypatch, tamper
+):
+    template_bytes = _fixture_bytes()
+    snapshot = _snapshot(harness, line_count=3)
+    _install_producer(monkeypatch, harness, snapshot)
+    registry = _registry(harness, template_bytes)
+    blob_store = InMemoryDocumentBlobStore()
+    command = _command(harness)
+    first = docq.generate_quote_candidate(
+        harness["session_factory"], harness["request"], harness["project"].id,
+        command, harness["source_storage"], registry, blob_store,
+    )
+    assert first["replayed"] is False
+    if tamper == "changed_command":
+        replay_command = dict(command, slot_id=uuid4())
+        expected = "idempotency_key_reused"
+    else:
+        with harness["session_factory"]() as db:
+            audit = db.get(AuditEvent, UUID(first["receipt_id"]))
+            audit.payload = {**audit.payload, "status": "SENT"}
+            db.commit()
+        replay_command = command
+        expected = "docq_receipt_integrity_failed"
+
+    with pytest.raises(HTTPException) as denied:
+        docq.generate_quote_candidate(
+            harness["session_factory"], harness["request"], harness["project"].id,
+            replay_command, harness["source_storage"], registry, blob_store,
+        )
+
+    assert denied.value.status_code == 409
+    assert denied.value.detail == {"error_code": expected}
+    assert blob_store.calls["create"] == 1
+    with harness["session_factory"]() as db:
+        assert db.query(DocumentRecord).count() == 1
+        assert db.query(DocumentRevision).count() == 1
+        assert db.query(StorageObjectBinding).count() == 1
+        assert db.query(AuditEvent).filter_by(
+            event_name=docq.DOCQ_RECEIPT_EVENT
+        ).count() == 1
