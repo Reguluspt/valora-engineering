@@ -230,14 +230,12 @@
 .analysis-preview-notice { padding-top: var(--valora-space-md); font-size: var(--valora-analysis-fine); color: var(--valora-color-text-subtle); }
 
 @media (max-width: 360px) {
-  .precase-analysis-workspace__list:has(.precase-analysis-workspace__pagination) { height: auto; min-height: 0; }
-  .precase-analysis-workspace__list:has(.precase-analysis-workspace__pagination) .precase-analysis-workspace__table.valora-table-shell { flex: none; max-height: max(50svh, var(--valora-workspace-grid-min-height)); }
+  .precase-analysis-workspace__list { height: auto; min-height: 0; }
+  .precase-analysis-workspace__table.valora-table-shell { flex: none; max-height: max(50svh, var(--valora-workspace-grid-min-height)); }
 }
 
 @media (width < 320px) {
   .precase-analysis-workspace { container: analysis / inline-size; }
-  .precase-analysis-workspace__list { height: auto; min-height: 0; }
-  .precase-analysis-workspace__table.valora-table-shell { flex: none; max-height: max(50svh, var(--valora-workspace-grid-min-height)); }
 
   @container analysis (max-width: 224px) {
     .analysis-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--valora-space-xs); margin-bottom: var(--valora-space-xs); }
