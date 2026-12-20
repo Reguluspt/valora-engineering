@@ -10,7 +10,9 @@
 This is authority precedence when a source is relevant, not a required reading list for every task.
 The Gate Owner/Architect resolves project-wide authority and supplies a compact task contract;
 Codex reads the contract and only the authority sections needed for its bounded implementation. In the
-Local-first operating model Codex holds the PM, Architect and QA roles as well as sole Dev ownership.
+Local-first operating model Codex holds the PM, Architect and QA roles and remains accountable for
+implementation and Git delivery. Codex may grant one OpenCode Go worker bounded source-write
+ownership under the accepted contract as specified in [§10.1 Responsibilities](#101-responsibilities).
 The Product Owner retains decisions on product/domain authority, scope and risk exceptions, new spend,
 integration and release. Role changes within one Codex session do not confer new permissions.
 Verify the live CODEX blob each session. A full CODEX/history read is an exception for explicit
