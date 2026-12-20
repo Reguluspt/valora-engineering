@@ -32,6 +32,10 @@ Record exact task permissions for resources, source changes, Git commits, push, 
 
 Use the [model and subagent policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy). Record each delegation's ID, parent ID, immutable input identity, read-only scope, status, output, verification and aggregate-usage disposition. Describe fallback for optional routes and the stop condition for required routes. Record UNKNOWN when measurement is unavailable.
 
+## V4.1 CONTINUITY AND EXACT IDENTIFIERS
+
+Record the primary Desktop UUID, current reasoning route, task / feature / roadmap / decision references, prerequisite and successor boundary. Name the approved single implementation writer, worker model, run ID, assignment and receipt paths, evidence root, exact identifiers with independently verified values and sources, time and usage budget. At handoff verify checkpoint version/hash and actual Git/CI/PR state. A local OpenCode dispatch requires completed dispatch turn and verified scope, then end the turn. Apply the automation only after its certification. GOV-01 continues for review and CI.
+
 ## TASK-SPECIFIC REFERENCES
 `<Exact document sections, code paths and tests needed for this task>`
 

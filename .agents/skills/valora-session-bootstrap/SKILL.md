@@ -10,4 +10,4 @@ description: Validate a Valora session or direct role transition before implemen
 3. Read relevant verified CODEX sections and named task authority. Confirm DoR, the action's permissions, applicable scope and selected skills. Resolve conflicts before writing source or dispatching a gate.
 4. Carry [VALORA_LEAN_MCP](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md#mcp-usage-block). Recall is optional after bootstrap. Keep automatic recall/capture/injection off, with no secrets, client data or volatile state in memory.
 
-Produce one readiness result and the next authorized action. Bootstrap supplies no new authority.
+Apply [V4.1](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md): verify runtime with the actual permission profile, requested/observed model and effort, one primary UUID, and required contract identifiers when resuming. Produce one readiness result and the next authorized action. Bootstrap supplies no new authority.
