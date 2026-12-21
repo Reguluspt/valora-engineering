@@ -1,10 +1,18 @@
 import copy
+import io
+import json
 import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from publish import (
+    APP_ID,
     FULL,
     LIGHT,
+    REPO,
+    WORKFLOW_ID,
     archive_member,
+    publish,
     require_trusted_workflow,
     validate_jobs,
     validate_selection,
@@ -114,6 +122,92 @@ class GateTests(unittest.TestCase):
             ValueError, "backend/Run Python dependency vulnerability scan"
         ):
             validate_jobs(jobs, RUN, "LIGHT")
+
+
+class PublishTests(unittest.TestCase):
+    def setUp(self):
+        self.subject = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": "b" * 40}}
+        self.workflow_run = {**RUN, "head_branch": "docs"}
+        self.check = None
+        self.writes = []
+        self.persist_update = True
+        self.enterContext(
+            patch.dict("os.environ", {"APP_TOKEN": "app", "READ_TOKEN": "read"})
+        )
+        self.enterContext(patch("publish.urlopen", side_effect=self.github))
+
+    def github(self, request, *, timeout):
+        path = urlsplit(request.full_url).path.removeprefix(f"/repos/{REPO}/")
+        method = request.get_method()
+        if method == "GET":
+            self.assertEqual(request.get_header("Authorization"), "Bearer read")
+            if path == "pulls/7":
+                return self.response({"state": "open", **self.subject})
+            if path == f"actions/workflows/{WORKFLOW_ID}/runs":
+                return self.response({"workflow_runs": [self.workflow_run]})
+            if path == f"commits/{HEAD}/check-runs":
+                checks = [] if self.check is None else [self.check]
+                return self.response({"total_count": len(checks), "check_runs": checks})
+            self.assertEqual(path, "check-runs/19")
+            return self.response(self.check)
+
+        self.assertEqual(request.get_header("Authorization"), "Bearer app")
+        data = json.loads(request.data)
+        self.writes.append((method, path, data))
+        if method == "POST":
+            self.assertEqual(path, "check-runs")
+            self.assertIsNone(self.check)
+            self.check = {**data, "id": 19, "app": {"id": APP_ID}}
+        else:
+            self.assertEqual((method, path), ("PATCH", "check-runs/19"))
+            self.assertEqual(set(data), {"status", "conclusion", "output"})
+            if self.persist_update:
+                self.check.update(data)
+        return self.response(self.check)
+
+    @staticmethod
+    def response(value):
+        return io.BytesIO(json.dumps(value).encode())
+
+    def test_updates_pass_to_fail_on_the_same_attempt(self):
+        publish(self.subject, self.workflow_run, "success", "Evidence verified")
+        publish(self.subject, self.workflow_run, "failure", "Evidence unavailable")
+
+        self.assertEqual(
+            [entry[:2] for entry in self.writes],
+            [
+                ("POST", "check-runs"),
+                ("PATCH", "check-runs/19"),
+            ],
+        )
+        self.assertEqual(self.check["conclusion"], "failure")
+        self.assertEqual(self.check["head_sha"], HEAD)
+        self.assertEqual(self.check["external_id"], "valora-ci:7:42:2")
+        self.assertEqual(self.check["output"]["summary"], "Evidence unavailable")
+
+        publish(
+            self.subject, self.workflow_run, "failure", "Evidence still unavailable"
+        )
+        with self.assertRaisesRegex(ValueError, "readback differs"):
+            publish(self.subject, self.workflow_run, "success", "Evidence restored")
+        self.assertEqual(len(self.writes), 2)
+        self.assertEqual(self.check["conclusion"], "failure")
+
+    def test_rejects_an_existing_check_with_the_wrong_app_before_updating(self):
+        publish(self.subject, self.workflow_run, "success", "Evidence verified")
+        self.check["app"] = {"id": APP_ID + 1}
+
+        with self.assertRaisesRegex(ValueError, "check identity differs"):
+            publish(self.subject, self.workflow_run, "failure", "Evidence unavailable")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_rejects_a_stale_readback_after_updating(self):
+        publish(self.subject, self.workflow_run, "success", "Evidence verified")
+        self.persist_update = False
+
+        with self.assertRaisesRegex(ValueError, "readback differs"):
+            publish(self.subject, self.workflow_run, "failure", "Evidence unavailable")
+        self.assertEqual(self.writes[-1][:2], ("PATCH", "check-runs/19"))
 
 
 if __name__ == "__main__":
