@@ -1,6 +1,6 @@
 # VALORA — Quy trình vận hành agent V4.1
 
-**PO-approved 2026-12-20. Effective after Governance merge and exact-main certification. Automated dispatch remains disabled until Automation is separately certified.**
+**PO-approved 2026-12-20. Effective after Governance merge and exact-main certification. Automated dispatch and wake remain disabled until Automation is separately accepted and certified on exact main.**
 
 Đối chiếu với main tại `209e39b5d7a72f2b13022a056e234c4b85868131`. Mục tiêu là giảm chi phí điều phối Codex đồng thời giữ khả năng truy vết từng quyết định, thay đổi và kết quả kiểm thử.
 
@@ -130,7 +130,7 @@ PR ngoài danh sách, hỗn hợp, thay đổi code, CI, script thực thi, quy�
 
 - Antigravity nhận một gói đầy đủ gắn với ứng viên đóng băng. Gồm AC, SHA/tree, diff, manifest, nguồn liên quan, test và bằng chứng gốc. Xác minh session ID, model, quyền đọc bằng chứng và cửa sổ tương tác trước khi bàn giao. Reviewer được thực hiện phân tích và thử nghiệm phù hợp trên tài nguyên được phép, giữ ứng viên chính thức ở chế độ chỉ đọc.
 - Thiếu reviewer bắt buộc thì ghi REVIEW_INCOMPLETE. Nếu cần thay thế, trình PO chọn tuyến độc lập được cấp phép. Codex phân loại phát hiện, lưu quyết định và kiểm chứng lại sau khi sửa.
-- **GOV-01.** Với CI và review chính thức, Codex xác minh đã khởi chạy thực sự, lưu checkpoint, bàn giao PO theo dõi và kết thúc lượt. Sau khi PO thông báo, Codex xác minh kết quả native, SHA và quyết định Gate. Cơ chế tự đánh thức đã thử áp dụng mặc định cho OpenCode ở local. Tự động theo dõi CI hoặc Antigravity cần quyết định riêng.
+- **GOV-01.** Với CI và review chính thức, Codex xác minh đã khởi chạy thực sự, lưu checkpoint, bàn giao PO theo dõi và kết thúc lượt. Sau khi PO thông báo, Codex xác minh kết quả native, SHA và quyết định Gate. Chỉ áp dụng cơ chế tự đánh thức OpenCode ở local sau khi phần Automation được nghiệm thu riêng và chứng nhận trên đúng SHA của main. Tự động theo dõi CI hoặc Antigravity cần quyết định riêng.
 
 ### Bước 7 — Gate và tích hợp
 
@@ -243,7 +243,7 @@ Bộ pilot đã xác minh local workflow và tiếp nhận DOC-Q. Các trường
 ## 6. Phạm vi ban hành và thứ tự tích hợp
 
 1. **PR quản trị** cập nhật CODEX, Agent Operating Protocol, PM Playbook, hợp đồng và skill liên quan. Đồng bộ quyền ghi, số reviewer, xử lý rủi ro, điểm dừng, ma trận model, nguồn ngữ cảnh liên phiên và quy tắc checksum/định danh. Skill cá nhân được quản lý riêng với tài liệu trong repo.
-2. **PR tự động hóa** đóng gói bộ điều phối, xác thực biên nhận, chống trùng bền vững, kiểm tra đúng UUID và reasoning, timeout, khôi phục sau sự cố, đo usage và kiểm thử tình huống lỗi. Bổ sung kiểm tra định danh bắt buộc theo hợp đồng, checkpoint nhiều tầng, khả năng khám phá từ phiên mới, probe runtime, và đo riêng việc bàn giao. Chỉ bật đường chạy tự động sau khi phần tương ứng đạt nghiệm thu.
+2. **PR tự động hóa** đóng gói bộ điều phối, xác thực biên nhận, chống trùng bền vững, kiểm tra đúng UUID và reasoning, timeout, khôi phục sau sự cố, đo usage và kiểm thử tình huống lỗi. Bổ sung kiểm tra định danh bắt buộc theo hợp đồng, checkpoint nhiều tầng, khả năng khám phá từ phiên mới, probe runtime, và đo riêng việc bàn giao. Chỉ bật đường giao việc và tự đánh thức OpenCode sau khi phần Automation được nghiệm thu riêng và chứng nhận trên đúng SHA của main.
 3. **Sau 10 nhiệm vụ** đối chiếu số liệu theo nhóm rủi ro, điều chỉnh ngưỡng và xem xét riêng khả năng tự đánh thức cho reviewer hoặc CI.
 
 ### Tài liệu đối chiếu

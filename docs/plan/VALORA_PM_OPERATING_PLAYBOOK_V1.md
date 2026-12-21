@@ -73,7 +73,7 @@ Escalate missing decisions on domain behavior, scope, invariant, risk exceptions
 
 ### Dev / Codex
 
-Owns bounded implementation, local-first verification, candidate evidence, Draft PR, frozen HEAD, reviewer packet/adjudication when required and exact-head CI evidence. Apply [V4.1](VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md) for one chat per task, bounded OpenCode implementation, deterministic wake-up and verified cross-task handoff.
+Owns bounded implementation, local-first verification, candidate evidence, Draft PR, frozen HEAD, reviewer packet/adjudication when required and exact-head CI evidence. Apply [V4.1](VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md) for one chat per task, bounded OpenCode implementation and verified cross-task handoff. Apply automated OpenCode wake only after the separate Automation delivery is accepted and certified on exact main.
 
 Unless the task explicitly delegates integration, Dev/Codex does not Mark Ready, merge or certify.
 

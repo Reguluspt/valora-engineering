@@ -491,7 +491,7 @@ repository only when the task explicitly requires it or a concrete conflict cann
 within scope; record the reason. If the contract omits a needed domain or permission decision, stop
 for Gate Owner clarification rather than reconstructing or inventing it.
 
-Under [V4.1](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md), use one main chat per task, Sol Medium by default, change reasoning at a turn boundary, and end the turn before a local OpenCode worker runs. Only enable the automated dispatch and wake path after its own acceptance. Across tasks verify the structured checkpoint, required domain identifiers and live authority.
+Under [V4.1](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md), use one main chat per task, Sol Medium by default, change reasoning at a turn boundary, and end the turn before a local OpenCode worker runs. Enable automated dispatch and wake for local OpenCode only after the separate Automation delivery is accepted and certified on exact main. Across tasks verify the structured checkpoint, required domain identifiers and live authority.
 
 Every contract declares risk, baseline branch/SHA and exact CI, authority, allowed/forbidden scope,
 acceptance, tests and stop conditions. Keep a compact TASK_STATE with verified SHA, completed checks,
