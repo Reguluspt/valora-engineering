@@ -343,7 +343,7 @@ describe("PreliminaryAnalysisPage", () => {
 
   it("retains a row while inline editing changes its filter match, then releases it on leaving the row", async () => {
     const root = await mount();
-    act(() => root.root.findAllByType("select").find(node => node.props["aria-label"] === "Lọc trạng thái rà soát")!.props.onChange({ target: { value: "missing-price" } }));
+    act(() => button(root, "Thiếu đơn giá đề xuất")?.props.onClick());
     act(() => tableField(root, 17, "proposed_unit_price").props.onChange({ target: { value: "175" } }));
     expect(root.root.findAllByProps({ "data-row-source": 17 })).toHaveLength(1);
     expect(tableField(root, 17, "proposed_unit_price").props.value).toBe("175");
