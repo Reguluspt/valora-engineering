@@ -44,7 +44,7 @@ Do not rerun full suites for each edit. A green parent or earlier commit never c
 | --- | --- |
 | Low | Codex verification. |
 | Medium | Codex verification; one independent reviewer only when materially useful and specified in the contract. |
-| High / Product / Security | Frozen snapshot, two independent reviewers and Gate Owner; applicable E2E/CI. |
+| High / Product / Security | Frozen snapshot, one independent reviewer under V4.1 once effective (retain stricter active contracts) and Gate Owner; applicable E2E/CI. |
 
 A reviewer is read-only and receives the exact HEAD, file/hash evidence and scoped authority. A changed reviewed file invalidates that review. Codex verifies findings; reviewer absence cannot be reported as PASS.
 

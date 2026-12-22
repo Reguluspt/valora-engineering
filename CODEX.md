@@ -10,7 +10,9 @@
 This is authority precedence when a source is relevant, not a required reading list for every task.
 The Gate Owner/Architect resolves project-wide authority and supplies a compact task contract;
 Codex reads the contract and only the authority sections needed for its bounded implementation. In the
-Local-first operating model Codex holds the PM, Architect and QA roles as well as sole Dev ownership.
+Local-first operating model Codex holds the PM, Architect and QA roles and remains accountable for
+implementation and Git delivery. Codex may grant one OpenCode Go worker bounded source-write
+ownership under the accepted contract as specified in [§10.1 Responsibilities](#101-responsibilities).
 The Product Owner retains decisions on product/domain authority, scope and risk exceptions, new spend,
 integration and release. Role changes within one Codex session do not confer new permissions.
 Verify the live CODEX blob each session. A full CODEX/history read is an exception for explicit
@@ -430,24 +432,19 @@ audit, idempotency, human-approval or exact-SHA requirements.
 - PM / Gate Owner and Architect are Codex responsibilities. Codex interprets authority, sets
   risk, prepares the contract, verifies acceptance and adjudicates review evidence. The Gate
   Owner owns an integration operation only after the Product Owner authorizes it.
-- Developer — Codex is the sole implementation owner. Codex verifies the exact baseline and CI,
-  implements the bounded contract, owns coding, tests and diffs, runs risk-appropriate checks,
-  adjudicates review findings and reports the exact result. Codex commits or pushes only when
-  the task authorizes it. Codex alone implements and verifies source changes.
-- Optional subagents may answer bounded read-only questions under the
-  [model and cost policy](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy).
-  They return evidence for Codex verification. They have no write or delegation authority and
-  cannot serve as Reviewer A or B.
-- Reviewer A — `opencode-go/deepseek-v4.1-flash` via OpenCode (`opencode`), independent, with
-  read-only responsibility for the official candidate.
-- Reviewer B — default `gemini-4-hydrogen-high` via AGY (`agy`), effective HIGH,
-  independent, with the same review-tool authority as Reviewer A. This route is
-  Reviewer B only; never delegate implementation work to it.
-- Both reviewers inspect the same frozen HEAD and equivalent unchanged source evidence independently.
-  Reviewers must not change official source, protected worktrees, Git refs, PR state, credentials,
-  production data, infrastructure or external resources. Disposable analysis artifacts and synthetic
-  test fixtures are permitted within the authorized review task. A required unavailable reviewer
-  leaves the review INCOMPLETE.
+- Developer — Codex is accountable for implementation and may grant one OpenCode Go worker
+  bounded source-write ownership under the accepted contract. DeepSeek V4.1 Flash is the default
+  implementation route; Hy4 Flash is limited to well-defined mechanical tasks. Codex verifies
+  the diff and tests, owns Git delivery, and takes over hard or high-risk work. Never allow
+  concurrent writers in the same scope.
+- Optional Codex subagents are disabled by default and may answer authorized bounded read-only
+  questions only. They have no write, delegation or reviewer authority.
+- One independent reviewer — Antigravity (`agy`), default `gemini-4-hydrogen-high` HIGH,
+  subject to verified authenticated availability. Older A/B labels remain historical or
+  task-specific evidence. A stricter active task contract retains its review requirements.
+- Required reviewers read the same frozen HEAD and equivalent source evidence. Protect official
+  source, Git refs, PR state, credentials, production data and infrastructure. Disposable
+  analysis and authorized synthetic fixtures are permitted. Required missing review is INCOMPLETE.
 
 `gemini-3.1-pro-high` is retired: never invoke it or use it as a fallback. Query the model list
 when invoking an authorized provider; do not infer aliases or substitute models. An unavailable
@@ -462,8 +459,7 @@ state responsibilities in the handoff and verify source/evidence integrity. Foll
 [PO-owned monitoring and resume](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification)
 for reviewer dispatch, checkpoint and collection of independent native finals.
 
-**Reviewer tool autonomy — PO decision 2026-11-23, reaffirmed 2026-11-24.** Both Reviewer A and
-Reviewer B may choose all available tools that are necessary and authorized for review: repository
+**Reviewer tool autonomy — PO decision 2026-11-23, reaffirmed 2026-11-24.** The independent reviewer may choose all available tools that are necessary and authorized for review: repository
 and document inspection, shell/terminal, Git inspection, search, web, MCP tools/resources, static
 analysis and tests on disposable synthetic fixtures. Read-only responsibility describes the
 protected product and release boundary, not a blanket ban on review tools. Do not impose extra
@@ -484,7 +480,7 @@ credentials and unrelated private data; no unapproved source/data disclosure. If
 authorized capability or a substantive native final is missing, report REVIEW_INCOMPLETE and the
 precise gap to PM / Gate Owner. Keep valid completed reviews on the same HEAD; resume only the
 unfinished required review through a supported route. No silent model substitution or automatic
-retry loop. Follow the [PM playbook's Reviewer B preflight](docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#agy-153-reviewer-b-preflight-and-dispatch).
+retry loop. Follow the [PM playbook's Antigravity preflight](docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#agy-153-reviewer-b-preflight-and-dispatch).
 
 ### 10.2 Task-scoped context and resume
 
@@ -494,6 +490,8 @@ to neighboring subsystems only for a named dependency. Read whole files/authorit
 repository only when the task explicitly requires it or a concrete conflict cannot be resolved
 within scope; record the reason. If the contract omits a needed domain or permission decision, stop
 for Gate Owner clarification rather than reconstructing or inventing it.
+
+Under [V4.1](docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md), use one main chat per task, Sol Medium by default, change reasoning at a turn boundary, and end the turn before a local OpenCode worker runs. Enable automated dispatch and wake for local OpenCode only after the separate Automation delivery is accepted and certified on exact main. Across tasks verify the structured checkpoint, required domain identifiers and live authority.
 
 Every contract declares risk, baseline branch/SHA and exact CI, authority, allowed/forbidden scope,
 acceptance, tests and stop conditions. Keep a compact TASK_STATE with verified SHA, completed checks,
@@ -516,8 +514,7 @@ For a task touching `frontend/**`, React presentation, design tokens, theme, sha
 
 Low risk uses Codex verification and required CI. Medium risk adds one independent reviewer only
 when materially useful and named in the contract. High/Product/Security risk requires a frozen
-snapshot, two independent reviewers, Gate Owner and applicable CI/E2E. Thus dual review is not the
-default for Low/Medium work. Reviewers receive the same exact HEAD, changed-file/hash evidence and
+snapshot, one independent reviewer, Gate Owner and applicable CI/E2E, unless a stricter active task contract applies. Reviewers receive the same exact HEAD, changed-file/hash evidence and
 scoped authority. A changed reviewed file invalidates its prior review; Codex classifies findings
 as VALID, INVALID, DUPLICATE, OUT_OF_SCOPE or ADVISORY and reruns required review on the new HEAD.
 

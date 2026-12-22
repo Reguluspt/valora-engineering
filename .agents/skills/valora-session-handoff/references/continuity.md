@@ -33,6 +33,10 @@ Hai lệnh đầu chỉ đọc. Ở kho mới được phép khởi tạo, dùng
 - Nếu CURRENT hỏng hoặc mất, chỉ kiểm một phiên bản cụ thể với hash tin cậy lưu riêng. ARCHIVE_ONLY chưa chuyển bản đang dùng. Không tự sửa pointer, xóa khóa .writer, reset worktree hay mở lại công việc. Chỉ phục hồi khi có quyền và đã kiểm tra không còn tiến trình ghi. Giữ nguyên bản lỗi để đối chiếu. Khi dùng Git bundle, xác minh ở đích riêng trước. Với backup được cấp quyền, dùng đích thứ hai có kiểm soát truy cập và loại credentials, dữ liệu thật, transcript, browser profile, data directory. Kiểm hash và Git identity ở đích riêng trước khi dựa vào bản sao.
 - Nếu không có công cụ, giữ bản tóm tắt được phép và ghi rõ chưa xác minh snapshot. Không hạ gate.
 
+## V4.1 structured identifiers
+
+The contract declares required exact values and source references. Validate them before snapshot and resume; distinguish candidate evidence from uncommitted pilots. Preserve the product, ADR/decision, roadmap, feature and task references and check next-task prerequisites. See [V4.1](../../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md).
+
 ## Ghi một lần, dùng lại khi chuyển phiên
 
 Dùng các trường tương ứng trong Compact Task Contract và TASK_STATE hiện có. Tóm tắt khoảng 150–250 token, cho phép dài hơn để giữ định danh cần thiết. Dẫn tới hợp đồng và evidence thay vì sao chép log. Ghi N/A kèm lý do hoặc chưa xác minh nếu thiếu dữ liệu.
