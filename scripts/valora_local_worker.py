@@ -7,12 +7,22 @@ import re
 import queue
 import threading
 import subprocess
+import sys
 import time
 from pathlib import Path
 from uuid import UUID
 
 MODEL = "opencode-go/deepseek-v4.1-flash"
 ALTERNATE = "opencode-go/hy4-flash"
+RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,96}")
+LEDGER_KIND = "valora-local-worker"
+TERMINAL_STATES = ("BLOCKED", "WAKE_COMPLETED")
+
+
+class PreflightError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 def require(condition, message):
@@ -70,6 +80,48 @@ def journal(path):
             except json.JSONDecodeError:
                 continue  # A concurrent append can leave a partial tail.
     return records
+
+
+def worker_session(path):
+    sessions = set()
+    with path.open("rb") as stream:
+        for line in stream:
+            try:
+                row = object_value(json.loads(line.decode("utf-8")))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue  # Mixed stderr is not a native session record.
+            session = native_text(row.get("sessionID"))
+            if session:
+                sessions.add(session)
+    return next(iter(sessions)) if len(sessions) == 1 else "UNKNOWN"
+
+
+def check_prior_ledgers(evidence, current):
+    for prior in sorted(evidence.glob("*.json")):
+        if prior == current or not RUN_ID.fullmatch(prior.stem):
+            continue
+        has_worker_log = prior.with_suffix(".worker.log").exists()
+        try:
+            require(prior.resolve() == prior and prior.is_file(), "redirected ledger")
+            previous = object_value(load(prior))
+        except (ValueError, OSError):
+            # A legacy reservation can leave only an incomplete run-named JSON file.
+            raise PreflightError("LEDGER_UNREADABLE",
+                                 "Reconcile unreadable run-named evidence before retrying.") from None
+        has_identity = {"task_id", "run_id"}.issubset(previous)
+        incomplete_legacy = (has_identity and previous["run_id"] == prior.stem
+                             and "status" not in previous and "assignment" not in previous)
+        looks_like_ledger = (has_identity and "state" in previous) or incomplete_legacy
+        if not (previous.get("kind") == LEDGER_KIND or has_worker_log or looks_like_ledger):
+            continue
+        task_id = previous.get("task_id")
+        if (not isinstance(task_id, str) or not RUN_ID.fullmatch(task_id)
+                or previous.get("run_id") != prior.stem):
+            raise PreflightError("LEDGER_IDENTITY_INVALID",
+                                 "Reconcile a ledger with invalid task or run identity.")
+        if previous.get("state") not in TERMINAL_STATES:
+            raise PreflightError("LEDGER_UNRESOLVED",
+                                 "Reconcile the unresolved writer or queue before retrying.")
 
 
 def check_thread(records, uuid, turn, marker, model, effort):
@@ -179,12 +231,21 @@ def read_quota(codex):
         return {"status": "UNKNOWN"}
     responses = queue.Queue()
     def receive():
-        for line in process.stdout:
-            try:
-                responses.put(json.loads(line))
-            except ValueError:
-                continue
-    threading.Thread(target=receive, daemon=True).start()
+        try:
+            with process.stdout:
+                for line in process.stdout:
+                    try:
+                        responses.put(json.loads(line))
+                    except ValueError:
+                        continue
+        except OSError:
+            pass
+        finally:
+            responses.put(None)
+
+    reader = threading.Thread(target=receive, daemon=True)
+    reader.start()
+
     def send(value):
         process.stdin.write(json.dumps(value) + "\n")
         process.stdin.flush()
@@ -192,6 +253,8 @@ def read_quota(codex):
         until = time.monotonic() + 10
         while time.monotonic() < until:
             value = responses.get(timeout=max(0.01, until - time.monotonic()))
+            if value is None:
+                return {}
             if object_value(value).get("id") == identifier:
                 return object_value(value.get("result"))
         return {}
@@ -203,7 +266,10 @@ def read_quota(codex):
         send({"method": "initialized"})
         send({"id": 2, "method": "account/rateLimits/read"})
         limits = object_value(result(2).get("rateLimits"))
-        if not limits:
+        windows = [object_value(limits.get(key)) for key in ("primary", "secondary")]
+        percentages = [window.get("usedPercent") for window in windows]
+        if any(type(percent) not in (int, float) or not 0 <= percent <= 100
+               for percent in percentages):
             return {"status": "UNKNOWN"}
         # Persist only the account-wide measurement, not identity or balances.
         return {"status": "OBSERVED", "at": time.time(),
@@ -211,12 +277,21 @@ def read_quota(codex):
     except (OSError, ValueError, queue.Empty):
         return {"status": "UNKNOWN"}
     finally:
-        process.terminate()
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+        finally:
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
+            reader.join(timeout=5)
 
 
 def usage_between(records, start, end):
@@ -245,10 +320,15 @@ def usage_between(records, start, end):
 
 
 def run(contract_path, apply):
-    c = load(contract_path)
-    require(apply, "Explicit --execute required after automation is certified")
+    if not apply:
+        raise PreflightError("OPT_IN_REQUIRED", "Explicit --execute is required after activation approval.")
+    try:
+        c = load(contract_path)
+    except (ValueError, OSError):
+        raise PreflightError("CONTRACT_UNREADABLE", "Provide a readable UTF-8 JSON contract.") from None
+    require(isinstance(c, dict), "invalid contract")
     for field in ("task_id", "run_id"):
-        require(re.fullmatch(r"[A-Za-z0-9_-]{1,96}", c[field]), f"invalid {field}")
+        require(RUN_ID.fullmatch(c[field]), f"invalid {field}")
     require(str(UUID(c["uuid"])) == c["uuid"], "invalid UUID")
     require(re.fullmatch(r"[0-9a-f]{40}", c["baseline"]), "invalid baseline")
     require(c["worker_model"] in {MODEL, ALTERNATE}, "worker model not allowed")
@@ -290,10 +370,11 @@ def run(contract_path, apply):
     worker_log = evidence / (c["run_id"] + ".worker.log")
     internal = {ledger, ledger.with_suffix(".tmp"), worker_log}
     require(all(path.resolve() == path for path in internal), "redirected evidence path")
-    require(not internal.intersection(
-        {receipt_path, assignment, contract_path.resolve(), Path(c["desktop_log"]).resolve(),
-         Path(c["worker_exe"]).resolve(), Path(c["codex_exe"]).resolve()}),
-        "evidence path collision")
+    inputs = {receipt_path, assignment, contract_path.resolve(), Path(c["desktop_log"]).resolve(),
+              Path(c["worker_exe"]).resolve(), Path(c["codex_exe"]).resolve()}
+    require(not internal.intersection(inputs), "evidence path collision")
+    if ledger.exists():
+        raise PreflightError("RUN_ID_EXISTS", "Use a new run ID only after reconciling the prior run.")
     require(not receipt_path.exists(), "stale receipt")
     validate_identifiers(c["identifiers"], c["authoritative_identifiers"])
     log = Path(c["desktop_log"]).resolve()
@@ -305,25 +386,23 @@ def run(contract_path, apply):
     require(worker.suffix.lower() == ".exe" and worker.is_file()
             and codex.suffix.lower() == ".exe" and codex.is_file(), "native executable required")
     lock = Path(git(root, "rev-parse", "--absolute-git-dir")) / "valora-local-worker.lock"
-    for prior in evidence.glob("*.json"):
-        try:
-            previous = object_value(load(prior))
-        except (ValueError, OSError):
-            continue
-        if previous.get("task_id") and previous.get("run_id") and prior.stem == previous["run_id"]:
-            require(previous.get("state") not in
-                    {"RUNNING", "WORKER_ENDED", "QUEUE_PENDING", "QUEUE_SENT_UNVERIFIED", "HOLD"},
-                    "unresolved writer or queue in evidence directory")
-    with lock.open("x", encoding="utf-8") as stream:
-        json.dump({"ledger": str(ledger), "run_id": c["run_id"]}, stream)
-    state = {"state": "RESERVED", "task_id": c["task_id"], "run_id": c["run_id"],
-             "worker_model": c["worker_model"], "worker_log": str(worker_log)}
     try:
-        with ledger.open("x", encoding="utf-8") as stream:
-            json.dump(state, stream)
-    except OSError:
+        lock_stream = lock.open("x", encoding="utf-8")
+    except FileExistsError:
+        raise PreflightError("WORKTREE_LOCKED", "Reconcile the existing worktree lock before retrying.") from None
+    try:
+        with lock_stream:
+            json.dump({"ledger": str(ledger), "run_id": c["run_id"]}, lock_stream)
+        check_prior_ledgers(evidence, ledger)
+        reservation = ledger.open("x", encoding="utf-8")
+    except (OSError, PreflightError):
+        # Only our unused lock is released. A successful reservation belongs to recovery.
         lock.unlink()
         raise
+    state = {"kind": LEDGER_KIND, "state": "RESERVED", "task_id": c["task_id"],
+             "run_id": c["run_id"], "worker_model": c["worker_model"], "worker_log": str(worker_log)}
+    with reservation:
+        json.dump(state, reservation)
     state["state"] = "RUNNING"
     state["quota_before_worker"] = read_quota(codex)
     state["started"] = time.time()
@@ -337,9 +416,7 @@ def run(contract_path, apply):
                 cwd=root, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                 timeout=c["timeout_seconds"], check=False).returncode
         state["worker_exit"] = exit_code
-        sessions = {row["sessionID"] for row in journal(worker_log)
-                    if native_text(row.get("sessionID"))}
-        state["worker_session"] = next(iter(sessions)) if len(sessions) == 1 else "UNKNOWN"
+        state["worker_session"] = worker_session(worker_log)
         changed = verify_workspace(root, c["baseline"], allowed)
         state["changed_paths"] = changed
         status = evaluate_receipt(load(receipt_path), c, changed)
@@ -405,7 +482,24 @@ def main():
     parser.add_argument("contract", type=Path)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.contract, args.execute), indent=2))
+    try:
+        result = run(args.contract, args.execute)
+    except PreflightError as exc:
+        error = {"code": exc.code, "message": str(exc)}
+    except FileExistsError:
+        error = {"code": "RUN_ID_EXISTS", "message": "Reconcile the existing run before retrying."}
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        error = {"code": "PREFLIGHT_REJECTED",
+                 "message": "Check the contract, allowed paths and bound dispatch evidence."}
+    except (OSError, subprocess.SubprocessError):
+        error = {"code": "COORDINATOR_IO_ERROR",
+                 "message": "Check the local resources and reconcile any reservation before retrying."}
+    else:
+        print(json.dumps(result, indent=2))
+        return 0
+    print(json.dumps({"error": error}), file=sys.stderr)
+    return 2
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
