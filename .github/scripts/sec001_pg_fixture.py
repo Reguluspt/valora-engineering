@@ -605,7 +605,7 @@ def certified_baseline_nodes(env):
     return nodes
 
 
-def security():
+def security_setup():
     app_password, migrator_password = provision()
     env = {
         **os.environ, "PYTHONDONTWRITEBYTECODE": "1",
@@ -639,8 +639,9 @@ def security():
             if node not in t2:
                 raise RuntimeError(f"Missing mandatory tenant route: {node}")
     destination = Path(env["RUNNER_TEMP"]) / "valora-sec001-results"
-    regression_result = json.loads((destination / "regression.json").read_text(encoding="utf-8"))
-    general = regression_result["collected"]
+    return env, destination, expected, t2, t3
+
+def security_remaining(env):
     b1 = run_b1_lanes(env)
     b2 = run_b2_lanes(env)
     complete = run_tests("full-collection", ["--collect-only"], env, collect=True)
@@ -650,6 +651,9 @@ def security():
     ])
     if len(first_b2) != 43 or first_b2 & baseline:
         raise RuntimeError("Expected 43 distinct first-candidate B2 nodes in the frozen correction checkpoint")
+    return b1, b2, complete, baseline, first_b2
+
+def v1_summary(destination, general, expected, t2, t3, b1, b2, complete, baseline, first_b2):
     union = general + expected + [node for phases in (b1, b2) for nodes in phases.values() for node in nodes]
     if len(set(union)) != len(union) or set(union) != set(complete) or not (baseline | first_b2) <= set(union):
         raise RuntimeError("Full backend collection differs from executed phase union")
@@ -666,6 +670,18 @@ def security():
     print(json.dumps(summary), flush=True)
 
 
+def security():
+    env, destination, expected, t2, t3 = security_setup()
+    regression_result = json.loads((destination / "regression.json").read_text(encoding="utf-8"))
+    general = regression_result["collected"]
+    b1, b2, complete, baseline, first_b2 = security_remaining(env)
+    v1_summary(destination, general, expected, t2, t3, b1, b2, complete, baseline, first_b2)
+
+def security_lane():
+    env, _, _, _, _ = security_setup()
+    security_remaining(env)
+
+
 if __name__ == "__main__":
     os.chdir(BACKEND)
     if sys.argv[1] == "_pytest":
@@ -674,5 +690,7 @@ if __name__ == "__main__":
         regression()
     elif sys.argv[1] == "security":
         security()
+    elif sys.argv[1] == "security-lane":
+        security_lane()
     else:
-        raise SystemExit("Expected regression or security")
+        raise SystemExit("Expected regression, security or security-lane")

@@ -129,6 +129,7 @@ class PublishTests(unittest.TestCase):
         self.subject = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": "b" * 40}}
         self.workflow_run = {**RUN, "head_branch": "docs"}
         self.check = None
+        self.latest_run = self.workflow_run
         self.writes = []
         self.persist_update = True
         self.enterContext(
@@ -144,7 +145,7 @@ class PublishTests(unittest.TestCase):
             if path == "pulls/7":
                 return self.response({"state": "open", **self.subject})
             if path == f"actions/workflows/{WORKFLOW_ID}/runs":
-                return self.response({"workflow_runs": [self.workflow_run]})
+                return self.response({"workflow_runs": [self.latest_run]})
             if path == f"commits/{HEAD}/check-runs":
                 checks = [] if self.check is None else [self.check]
                 return self.response({"total_count": len(checks), "check_runs": checks})
@@ -168,6 +169,12 @@ class PublishTests(unittest.TestCase):
     @staticmethod
     def response(value):
         return io.BytesIO(json.dumps(value).encode())
+
+    def test_superseded_run_cannot_write_a_check(self):
+        self.latest_run = {**self.workflow_run, "run_attempt": 3}
+        with self.assertRaisesRegex(ValueError, "superseded"):
+            publish(self.subject, self.workflow_run, "success", "Stale evidence")
+        self.assertEqual(self.writes, [])
 
     def test_updates_pass_to_fail_on_the_same_attempt(self):
         publish(self.subject, self.workflow_run, "success", "Evidence verified")

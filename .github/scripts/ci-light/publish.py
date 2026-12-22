@@ -4,12 +4,14 @@ import hashlib
 import io
 import json
 import os
+import stat
 import subprocess
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from backend_evidence import artifact_name, decode_json, expected_identity, summarize
 from scope import Repository, classification, require
 
 REPO = "Reguluspt/valora-engineering"
@@ -18,6 +20,9 @@ WORKFLOW = ".github/workflows/ci.yml"
 WORKFLOW_ID = 311085012
 APP_ID = 6294289
 MAX_ARCHIVE = 2 * 1024 * 1024
+V1_BLOB = "89a07abcd7e977eff69978333b37c4da0d92adda"
+V2_BLOB = "8f9226e0f1cbcd0dd86da17fd6a1ce2b43084f03"
+WORKFLOW_VERSIONS = {V1_BLOB: 1, V2_BLOB: 2}
 SOURCE = {"Verify exact source commit", "Require a valid CI route"}
 LIGHT = {
     "route": {"Classify the exact PR diff", "Preserve exact-source routing evidence"},
@@ -64,6 +69,34 @@ FULL = LIGHT | {
     "worker": LIGHT["worker"] | {"Run static checks and linting", "Run worker tests"},
 }
 
+LANE_STEPS = SOURCE | {
+    "Preflight Chromium startup",
+    "Install backend dependencies",
+    "Pack exact-source backend lane evidence",
+    "Upload exact-source backend lane evidence",
+}
+FULL_V2 = FULL | {
+    "backend-regression": LANE_STEPS | {
+        "Start RustFS (S3-compatible object storage)",
+        "Bootstrap RustFS bucket for object-storage integration",
+        "Run static checks and linting",
+        "Run Alembic migration smoke tests",
+        "Verify single migration head",
+        "Verify SRV-0 required dependency readiness without AI/providers",
+        "Run backend tests",
+    },
+    "backend-security": LANE_STEPS | {
+        "Build isolated NCCQ browser entry",
+        "Run mandatory SEC-001 PostgreSQL16 tenant and migration tests",
+    },
+    "backend": LIGHT["backend"] | {
+        "Download exact-source regression evidence",
+        "Download exact-source security evidence",
+        "Verify complete two-lane backend evidence",
+        "Preserve exact-source backend test node evidence",
+    },
+}
+
 
 def request(path, token, *, method=None, json_body=None, limit=MAX_ARCHIVE):
     req = Request(
@@ -89,9 +122,9 @@ def get(path):
     return json.loads(request(path, os.environ["READ_TOKEN"]))
 
 
-def archive_member(artifacts, run, name, member):
-    matches = [a for a in artifacts if a["name"] == name and not a["expired"]]
-    require(len(matches) == 1, f"Missing or ambiguous artifact {name}")
+def archive_member(artifacts, run, name, member, *, single=False):
+    matches = [a for a in artifacts if a["name"] == name]
+    require(len(matches) == 1 and not matches[0]["expired"], f"Missing or ambiguous artifact {name}")
     artifact = matches[0]
     bound = artifact["workflow_run"]
     require(
@@ -109,18 +142,40 @@ def archive_member(artifacts, run, name, member):
         "Artifact digest mismatch",
     )
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        found = [entry for entry in archive.infolist() if entry.filename == member]
-        require(
-            len(found) == 1 and found[0].file_size <= MAX_ARCHIVE,
-            f"Missing or invalid evidence member {member}",
-        )
-        return json.loads(archive.read(found[0]))
+        entries = archive.infolist()
+        require(0 < len(entries) <= 64, "Unexpected number of archive members")
+        seen = set()
+        for entry in entries:
+            path = PurePosixPath(entry.filename)
+            file_type = stat.S_IFMT(entry.external_attr >> 16)
+            require(
+                not path.is_absolute()
+                and len(path.parts) == 1
+                and path.name == entry.filename == entry.orig_filename
+                and path.suffix == ".json"
+                and chr(92) not in entry.filename
+                and path.name not in seen
+                and file_type in (0, stat.S_IFREG)
+                and not entry.flag_bits & 1,
+                "Invalid or duplicate archive member",
+            )
+            seen.add(path.name)
+        require(not single or seen == {member}, "Unexpected members in lane archive")
+        require(member in seen, f"Missing evidence member {member}")
+        entry = archive.getinfo(member)
+        require(entry.file_size <= MAX_ARCHIVE, "Expanded evidence exceeds size limit")
+        with archive.open(entry) as stream:
+            content = stream.read(MAX_ARCHIVE + 1)
+        require(len(content) <= MAX_ARCHIVE, "Expanded evidence exceeds size limit")
+        return decode_json(content)
 
 
-def validate_jobs(jobs, run, route):
-    required = FULL if route == "FULL" else LIGHT
+def validate_jobs(jobs, run, route, version=1):
+    require(route in {"FULL", "LIGHT"} and version in {1, 2}, "Unknown job contract")
+    full = FULL if version == 1 else FULL_V2
+    required = full if route == "FULL" else LIGHT
     names = [job["name"] for job in jobs]
-    expected = set(FULL)
+    expected = set(full)
     require(
         set(names) == expected and len(names) == len(expected),
         "CI jobs are missing, duplicated or unexpected",
@@ -134,7 +189,8 @@ def validate_jobs(jobs, run, route):
         )
         if name not in required:
             require(
-                job["conclusion"] == "skipped", f"{name} is inconsistent with LIGHT"
+                (job["status"], job["conclusion"]) == ("completed", "skipped"),
+                f"{name} is inconsistent with LIGHT"
             )
             continue
         require(
@@ -173,13 +229,14 @@ def require_trusted_workflow(repo, base, head, approval):
     base_blob = repo.git("rev-parse", f"{base}:{WORKFLOW}").decode().strip()
     head_blob = repo.git("rev-parse", f"{head}:{WORKFLOW}").decode().strip()
     if base_blob == head_blob:
-        return
+        return head_blob
     # A reviewed CI change needs an exact base, head and blob approval from
     # repository settings. It still runs the entire FULL evidence gate.
     require(
         approval == f"{base}:{head}:{head_blob}",
         "CI workflow revision lacks an exact protected approval",
     )
+    return head_blob
 
 
 def validate_run(run, subject, repo, allow_light):
@@ -190,7 +247,9 @@ def validate_run(run, subject, repo, allow_light):
     )
     repo.commit(head)
     repo.commit(base)
-    require_trusted_workflow(repo, base, head, os.environ.get("APPROVED_FULL_WORKFLOW"))
+    blob = require_trusted_workflow(repo, base, head, os.environ.get("APPROVED_FULL_WORKFLOW"))
+    version = WORKFLOW_VERSIONS.get(blob)
+    require(version is not None, "No verifier for the exact CI workflow blob")
     path = f"actions/runs/{run['id']}"
     jobs = get(f"{path}/attempts/{run['run_attempt']}/jobs?per_page=100")
     artifacts = get(f"{path}/artifacts?per_page=100")
@@ -205,17 +264,37 @@ def validate_run(run, subject, repo, allow_light):
         f"valora-ci-route-{run['run_attempt']}",
         "valora-ci-route.json",
     )
-    route = validate_selection(receipt, classification(repo, base, head), allow_light)
-    validate_jobs(jobs["jobs"], run, route)
+    actual = classification(repo, base, head)
+    route = validate_selection(receipt, actual, allow_light)
+    validate_jobs(jobs["jobs"], run, route, version)
     if route == "FULL":
         summary = archive_member(
             artifacts["artifacts"], run, f"backend-node-evidence-{head}", "summary.json"
         )
-        require(
-            summary["backend_unique_PASS"] >= 2923
-            and summary["FAIL"] == summary["SKIP"] == 0,
-            "Mandatory backend evidence is incomplete",
-        )
+        if version == 1:
+            require(
+                summary["backend_unique_PASS"] >= 2923
+                and summary["FAIL"] == summary["SKIP"] == 0,
+                "Mandatory backend evidence is incomplete",
+            )
+        else:
+            identity = expected_identity(run, base, head, actual["tree"], subject["number"], blob)
+            lanes = {
+                lane: archive_member(
+                    artifacts["artifacts"], run, artifact_name(run["id"], run["run_attempt"], lane),
+                    "lane.json", single=True,
+                )
+                for lane in ("regression", "security")
+            }
+            expected = summarize(lanes["regression"], lanes["security"], identity)
+            require(lanes["regression"]["environment"]["os"] == "Linux",
+                    "V2 GitHub backend evidence must use the Ubuntu runner contract")
+            require(
+                isinstance(summary, dict)
+                and summary == expected
+                and all(type(summary[name]) is type(value) for name, value in expected.items()),
+                "Published backend summary differs from independent lane reconciliation",
+            )
     return route
 
 
@@ -373,6 +452,7 @@ def main():
         OSError,
         subprocess.CalledProcessError,
         zipfile.BadZipFile,
+        RuntimeError,
     ):
         publish(
             pr,
