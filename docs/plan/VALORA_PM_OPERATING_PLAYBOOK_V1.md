@@ -73,13 +73,13 @@ Escalate missing decisions on domain behavior, scope, invariant, risk exceptions
 
 ### Dev / Codex
 
-Owns bounded implementation, local-first verification, candidate evidence, Draft PR, frozen HEAD, reviewer packet/adjudication when required and exact-head CI evidence.
+Owns bounded implementation, local-first verification, candidate evidence, Draft PR, frozen HEAD, reviewer packet/adjudication when required and exact-head CI evidence. Apply [V4.1](VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md) for one chat per task, bounded OpenCode implementation and verified cross-task handoff. Apply automated OpenCode wake only after the separate Automation delivery is accepted and certified on exact main.
 
 Unless the task explicitly delegates integration, Dev/Codex does not Mark Ready, merge or certify.
 
 ### Independent reviewer
 
-Reviews one exact frozen candidate without changing official source or release state. Reviewer A and B have equal freedom to choose necessary authorized tools under [CODEX §10.1](../../CODEX.md#101-responsibilities). Required reviewers must inspect the same HEAD independently. A changed HEAD invalidates prior candidate review evidence.
+Reviews one exact frozen candidate without changing official source or release state. The independent reviewer has freedom to choose necessary authorized tools under [CODEX §10.1](../../CODEX.md#101-responsibilities). Required reviewers must inspect the same HEAD independently. A changed HEAD invalidates prior candidate review evidence.
 
 ## 3. Gate Owner session startup
 
@@ -158,13 +158,13 @@ Use `Authority → Runtime → Product Closure` only where those slices are need
 | --- | --- |
 | Low | Codex verification + required CI |
 | Medium | One independent reviewer only when materially useful and named in the contract |
-| High / Product / Security | Freeze one HEAD + two independent reviewers + Gate Owner review + applicable E2E/CI |
+| High / Product / Security | Freeze one HEAD + one independent reviewer (unless a stricter active contract applies) + Gate Owner review + applicable E2E/CI |
 
 Risk classification controls evidence depth; it does not grant integration authority.
 
 ### Reviewer A/B tool autonomy (PO decision 2026-11-23 and reaffirmation 2026-11-24)
 
-Apply [CODEX §10.1](../../CODEX.md#101-responsibilities) equally to both reviewers. The PO has authorized necessary review tools, including terminal, PowerShell, Git inspection, web, MCP, document/source reading, static analyzers and disposable synthetic tests. Do not mistake read-only product responsibility for a prohibition on these tools. PM/Codex must not invent extra denial rules, require negative tool-denial canaries as routine review admission, or send the PO repeated routine approvals that are already covered by the granted review scope. The [23 Nov PO clarification](https://github.com/Reguluspt/valora-engineering/pull/258#issuecomment-7105810824) and the 24 Nov reaffirmation supersede conflicting historical runner instructions. Preserve official source, release boundaries, independent findings and genuine platform permission requirements.
+Apply [CODEX §10.1](../../CODEX.md#101-responsibilities) to each required independent reviewer. The PO has authorized necessary review tools, including terminal, PowerShell, Git inspection, web, MCP, document/source reading, static analyzers and disposable synthetic tests. Do not mistake read-only product responsibility for a prohibition on these tools. PM/Codex must not invent extra denial rules, require negative tool-denial canaries as routine review admission, or send the PO repeated routine approvals that are already covered by the granted review scope. The [23 Nov PO clarification](https://github.com/Reguluspt/valora-engineering/pull/258#issuecomment-7105810824) and the 24 Nov reaffirmation supersede conflicting historical runner instructions. Preserve official source, release boundaries, independent findings and genuine platform permission requirements.
 
 ### Native reviewer permission preflight (PO decision 2026-12-02)
 
@@ -183,9 +183,9 @@ PM-A36 recorded 32 native permission requests (A: 1, B: 31) and 910.69 seconds o
 
 ### AGY 1.5.3 Reviewer B preflight and dispatch
 
-Apply this checklist when the task requires Reviewer B under CODEX §10.1. The [AGY 1.5.3 runbook](https://github.com/Reguluspt/valora-engineering/issues/221#issuecomment-6722863585) is historical configuration-specific evidence, not a requirement to use its restrictive permission profile or canary matrix.
+Apply this checklist to the Antigravity reviewer under CODEX §10.1. The Reviewer B label is historical. The [AGY 1.5.3 runbook](https://github.com/Reguluspt/valora-engineering/issues/221#issuecomment-6722863585) is historical configuration-specific evidence, not a requirement to use its restrictive permission profile or canary matrix.
 
-1. Verify live task authority, exact frozen HEAD, effective authenticated AGY identity/version and model availability using the supported CLI or session route. Confirm the current default Reviewer B model and effective effort in [CODEX §10.1](../../CODEX.md#101-responsibilities), or an explicitly PO-approved task-specific override; use supported version selection/pinning where needed. Stop with `REVIEW_INCOMPLETE` if identity or required model cannot be verified. No silent model substitution.
+1. Verify live task authority, exact frozen HEAD, effective authenticated AGY identity/version and model availability using the supported CLI or session route. Confirm the current default independent reviewer model and effective effort in [CODEX §10.1](../../CODEX.md#101-responsibilities), or an explicitly PO-approved task-specific override; use supported version selection/pinning where needed. Stop with `REVIEW_INCOMPLETE` if identity or required model cannot be verified. No silent model substitution.
 2. Provide complete relevant frozen source, authority, diff, manifest and indexed test evidence. Verify source/evidence integrity and use the assigned separate workspace and responsibility prompt above. Permit authorized disposable analysis/test artifacts without additional PM sandbox requirements.
 3. Apply the [Native reviewer permission preflight](#native-reviewer-permission-preflight-po-decision-2026-12-02). Prefer the supported native route that can run independently with effective scoped approval or Auto; ACP is an option when actually supported. Honor native prerequisites and consent; report a genuine limitation rather than silently reverting to a per-command approval loop.
 4. Dispatch one whole-candidate independent assessment against the exact HEAD with indexed evidence and the native verdict contract, without disclosing the other reviewer's findings or Developer conclusions. Let B choose authorized tools. Record accepted native dispatch, then hand monitoring to PO and end the turn; resume on PO notification under the operating protocol. Preserve any completed valid A report on the same HEAD.

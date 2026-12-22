@@ -21,6 +21,10 @@ Chỉ dùng trong Project Valora. Xưng em, gọi PO là anh. Đọc local trư�
 3. Xác định hành động cần làm rồi gọi valora-session-bootstrap và valora-live-authority-bootstrap đúng mốc, dùng chung một kết quả. Giữ điểm vào [Playbook §3.1](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#31-pm-context-first-handoff-continuity-and-continuous-learning) và phần chuyển tiếp trong [tài liệu phụ](references/continuity.md). Kiểm tra main, CODEX, baseline, CI, Issue/PR và quyền theo hợp đồng. Chỉ đọc chi tiết cần cho quyết định đó.
 4. Nếu offline, chỉ mô tả điều đã kiểm local và lưu trạng thái khi được phép. Báo `PROJECT AUTHORITY READY: NO` cho hành động phụ thuộc xác minh live. Không suy ra PASS hay tự nhận quyền. Nếu HEAD đổi, giữ review và CI cũ làm lịch sử. PO báo xong chỉ là tín hiệu để xác minh kết quả thật.
 
+## V4.1 — Tính liên tục giữa task
+
+Đọc [quy trình V4.1](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md) để đối chiếu mục tiêu, quyết định, roadmap, feature và task. Tách định danh có cấu trúc khỏi tóm tắt. Kiểm các trường bắt buộc theo hợp đồng và nguồn live; LOCAL_MATCH không xác nhận authority. Phân biệt bằng chứng local ngoài commit. Một chat cho mỗi task, giữ UUID khi chờ và đổi reasoning.
+
 ## Lưu và báo cáo
 
 Đọc [trường bắt buộc và công cụ](references/continuity.md) trước lần lưu. Chỉ dùng helper khi có quyền, đúng phiên bản đã duyệt và đầu vào đã lọc. Giữ kết quả thất bại, quyết định, bài học và chi phí chưa biết. Phân biệt pending evidence với blocker có căn cứ. Không đưa secrets, dữ liệu khách hàng, chat hoặc transcript gốc vào hồ sơ.

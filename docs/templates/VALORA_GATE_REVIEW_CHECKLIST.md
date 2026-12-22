@@ -64,7 +64,7 @@ None | <evidence-backed disposition>
 
 Risk tier: `Low | Medium | High/Product/Security`
 
-Required review count / type: `<...>`
+Required review count / type: `<...>` (V4.1 once effective: one independent Antigravity reviewer for High/Product/Security; retain stricter active contracts).
 
 - [ ] All required independent reviews exist, with substantive native finals, exact session/model/permission and candidate identity, and verified source/evidence integrity before and after review.
 - [ ] Each reviewer had a separate native session and equivalent candidate evidence. Advisory subagents and PM/QA notes do not count as independent reviewer finals.

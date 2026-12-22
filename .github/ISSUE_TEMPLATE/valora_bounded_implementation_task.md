@@ -44,7 +44,10 @@ CANDIDATE READY requires frozen HEAD, mandatory checks, required reviews/adjudic
 
 For Medium: independent reviewer `REQUIRED | NOT REQUIRED` because <material reason>.
 
-For High/Product/Security: freeze one HEAD, two independent read-only reviewers on the same exact HEAD, Gate Owner review, exact-head CI and exact-main post-merge certification are required unless stronger current authority applies.
+For High/Product/Security: freeze one HEAD. Record the required number of independent read-only reviewers
+and its source using [CODEX §10.1 on main](https://github.com/Reguluspt/valora-engineering/blob/main/CODEX.md#101-responsibilities)
+and any stricter active task contract. All required reviewers inspect the same exact HEAD.
+Gate Owner review, exact-head CI and exact-main post-merge certification are required.
 
 ## Authority contract
 
