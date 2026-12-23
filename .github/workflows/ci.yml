@@ -106,15 +106,15 @@ jobs:
         \ != \"0000000000000000000000000000000000000000\" ] && \\\n     git cat-file -e \"$BEFORE_SHA^{commit}\"; then\n \
         \ git diff --check \"$BEFORE_SHA...$HEAD_SHA\"\nelse\n  BRANCH_BASE=$(git merge-base \"$HEAD_SHA\" \"origin/$DEFAULT_BRANCH\"\
         )\n  git diff --check \"$BRANCH_BASE...$HEAD_SHA\"\nfi\n"
-  backend:
-    needs: route
-    if: ${{ !cancelled() }}
+  backend-regression:
     env:
       VALORA_CI_ROUTE: ${{ needs.route.outputs.mode }}
     runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: backend
+    needs: route
+    if: ${{ needs.route.outputs.mode == 'FULL' }}
     services:
       postgres:
         image: ${{ needs.route.outputs.mode == 'FULL' && 'postgres:16' || '' }}
@@ -125,16 +125,6 @@ jobs:
         ports:
         - 5432:5432
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
-      sec001-postgres:
-        image: ${{ needs.route.outputs.mode == 'FULL' && 'postgres:16' || '' }}
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_USER: sec001_bootstrap
-          POSTGRES_PASSWORD: sec001_synthetic_bootstrap
-        ports:
-        - 127.0.0.1:55432:5432
-        options: --label valora.sec001.fixture=true --health-cmd "pg_isready -U sec001_bootstrap" --health-interval 10s --health-timeout
-          5s --health-retries 5
     steps:
     - uses: actions/checkout@v4
       with:
@@ -252,6 +242,83 @@ jobs:
         S3_REGION: us-east-1
         RUNNER_TEMP: ${{ runner.temp }}
       run: python ../.github/scripts/full_bench_runner.py regression
+    - name: Pack exact-source backend lane evidence
+      shell: bash
+      run: python ../.github/scripts/ci-light/backend_evidence.py pack regression "$RUNNER_TEMP/valora-sec001-results" "$RUNNER_TEMP/regression/lane.json"
+    - name: Upload exact-source backend lane evidence
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: valora-backend-${{ github.run_id }}-${{ github.run_attempt }}-regression
+        path: ${{ runner.temp }}/regression/lane.json
+        if-no-files-found: error
+    - name: Preserve FULL benchmark diagnostics
+      if: env.VALORA_CI_ROUTE == 'FULL'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: valora-full-bench-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        path: ${{ runner.temp }}/valora-full-bench/
+        if-no-files-found: error
+  backend-security:
+    env:
+      VALORA_CI_ROUTE: ${{ needs.route.outputs.mode }}
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: backend
+    needs: route
+    if: ${{ needs.route.outputs.mode == 'FULL' }}
+    services:
+      sec001-postgres:
+        image: ${{ needs.route.outputs.mode == 'FULL' && 'postgres:16' || '' }}
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: sec001_bootstrap
+          POSTGRES_PASSWORD: sec001_synthetic_bootstrap
+        ports:
+        - 127.0.0.1:55432:5432
+        options: --label valora.sec001.fixture=true --health-cmd "pg_isready -U sec001_bootstrap" --health-interval 10s --health-timeout
+          5s --health-retries 5
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.VALORA_EXPECTED_SOURCE_SHA }}
+        fetch-depth: 0
+    - name: Require a valid CI route
+      run: test "$VALORA_CI_ROUTE" = FULL || test "$VALORA_CI_ROUTE" = LIGHT
+    - name: Verify exact source commit
+      run: 'test "$(git rev-parse HEAD)" = "$VALORA_EXPECTED_SOURCE_SHA"
+
+        git show --no-patch --format="source_sha=%H tree=%T"
+
+        '
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: actions/setup-node@v4
+      if: env.VALORA_CI_ROUTE == 'FULL'
+      with:
+        node-version: '24'
+    - name: Preflight Chromium startup
+      if: env.VALORA_CI_ROUTE == 'FULL'
+      run: 'browser="$(command -v google-chrome || command -v chromium)"
+
+        test -x "$browser"
+
+        "$browser" --version
+
+        node --test ../tests/e2e/chromium_startup.test.mjs
+
+        node ../tests/e2e/run_chromium_preflight.mjs "$browser" "$RUNNER_TEMP"
+
+        printf ''VALORA_NCCQ_CHROMIUM=%s\n'' "$browser" >> "$GITHUB_ENV"
+
+        '
+    - name: Install backend dependencies
+      run: 'python -m pip install --upgrade pip
+
+        pip install -e ".[dev]"
+
+        '
     - name: Build isolated NCCQ browser entry
       if: env.VALORA_CI_ROUTE == 'FULL'
       working-directory: frontend
@@ -267,14 +334,66 @@ jobs:
       env:
         RUNNER_TEMP: ${{ runner.temp }}
         VALORA_SEC001_FIXTURE_CONTAINER: ${{ job.services.sec001-postgres.id }}
-      run: python ../.github/scripts/full_bench_runner.py security
-    - name: Preserve exact-source backend test node evidence
-      if: always() && env.VALORA_CI_ROUTE == 'FULL'
-      uses: actions/upload-artifact@v4
+      run: python ../.github/scripts/full_bench_runner.py security-lane
+    - name: Pack exact-source backend lane evidence
+      shell: bash
+      run: python ../.github/scripts/ci-light/backend_evidence.py pack security "$RUNNER_TEMP/valora-sec001-results" "$RUNNER_TEMP/security/lane.json"
+    - name: Upload exact-source backend lane evidence
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: backend-node-evidence-${{ env.VALORA_EXPECTED_SOURCE_SHA }}
-        path: ${{ runner.temp }}/valora-sec001-results/*.json
-        if-no-files-found: warn
+        name: valora-backend-${{ github.run_id }}-${{ github.run_attempt }}-security
+        path: ${{ runner.temp }}/security/lane.json
+        if-no-files-found: error
+    - name: Preserve FULL benchmark diagnostics
+      if: env.VALORA_CI_ROUTE == 'FULL'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: valora-full-bench-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        path: ${{ runner.temp }}/valora-full-bench/
+        if-no-files-found: error
+  backend:
+    env:
+      VALORA_CI_ROUTE: ${{ needs.route.outputs.mode }}
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: backend
+    needs:
+    - route
+    - backend-regression
+    - backend-security
+    if: ${{ always() }}
+    services: {}
+    steps:
+    - name: Require a valid CI route
+      shell: bash
+      working-directory: .
+      run: "test \"$ROUTE_RESULT\" = success\ncase \"$VALORA_CI_ROUTE\" in\n  FULL) test \"$REGRESSION_RESULT\" = success\
+        \ && test \"$SECURITY_RESULT\" = success ;;\n  LIGHT) test \"$REGRESSION_RESULT\" = skipped && test \"$SECURITY_RESULT\"\
+        \ = skipped ;;\n  *) exit 1 ;;\nesac"
+      env:
+        ROUTE_RESULT: ${{ needs.route.result }}
+        REGRESSION_RESULT: ${{ needs.backend-regression.result }}
+        SECURITY_RESULT: ${{ needs.backend-security.result }}
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.VALORA_EXPECTED_SOURCE_SHA }}
+        fetch-depth: 0
+    - name: Verify exact source commit
+      run: 'test "$(git rev-parse HEAD)" = "$VALORA_EXPECTED_SOURCE_SHA"
+
+        git show --no-patch --format="source_sha=%H tree=%T"
+
+        '
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install backend dependencies
+      run: 'python -m pip install --upgrade pip
+
+        pip install -e ".[dev]"
+
+        '
     - name: Run Python dependency vulnerability scan
       run: 'pip install pip-audit
 
@@ -283,12 +402,29 @@ jobs:
         '
     - name: Run security policy and secret scan
       run: python tests/check_security.py
-    - name: Preserve FULL benchmark diagnostics
-      if: env.VALORA_CI_ROUTE == 'FULL'
+    - name: Download exact-source regression evidence
+      if: ${{ env.VALORA_CI_ROUTE == 'FULL' }}
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: valora-backend-${{ github.run_id }}-${{ github.run_attempt }}-regression
+        path: ${{ runner.temp }}/merge/regression
+    - name: Download exact-source security evidence
+      if: ${{ env.VALORA_CI_ROUTE == 'FULL' }}
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: valora-backend-${{ github.run_id }}-${{ github.run_attempt }}-security
+        path: ${{ runner.temp }}/merge/security
+    - name: Verify complete two-lane backend evidence
+      shell: bash
+      run: python ../.github/scripts/ci-light/backend_evidence.py join "$RUNNER_TEMP/merge/regression/lane.json" "$RUNNER_TEMP/merge/security/lane.json"
+        "$RUNNER_TEMP/merge/final/summary.json"
+      if: ${{ env.VALORA_CI_ROUTE == 'FULL' }}
+    - name: Preserve exact-source backend test node evidence
+      if: ${{ env.VALORA_CI_ROUTE == 'FULL' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: valora-full-bench-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-        path: ${{ runner.temp }}/valora-full-bench/
+        name: backend-node-evidence-${{ env.VALORA_EXPECTED_SOURCE_SHA }}
+        path: ${{ runner.temp }}/merge/final/summary.json
         if-no-files-found: error
   worker:
     needs: route
@@ -374,3 +510,6 @@ jobs:
       run: npm run test
     - name: Run Node dependency vulnerability scan
       run: npm audit --audit-level=high
+concurrency:
+  group: valora-ci-source-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
