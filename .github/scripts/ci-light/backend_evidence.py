@@ -1,4 +1,4 @@
-"""Validate compact evidence for the two isolated backend lanes."""
+"""Validate compact evidence for isolated backend lanes."""
 
 from __future__ import annotations
 
@@ -24,6 +24,19 @@ B1 = ("B1-a2", "B1-a3", "B1-opponent", "B1-candidate", "B1-migration")
 B2 = ("B2-opponent", "B2-candidate", "B2-migration")
 COLLECTIONS = ("SEC-collection", "full-collection", "b2-certified-baseline", "b2-first-candidate")
 EXECUTION = {"regression": REGRESSION, "security": SEC + B1 + B2}
+SHARD_EXECUTION = {
+    "regression-a": REGRESSION,
+    "regression-b": REGRESSION,
+    "security-a": ("B1-candidate",),
+    "security-b": EXECUTION["security"],
+}
+LANE_EXECUTION = EXECUTION | SHARD_EXECUTION
+COLLECTION_LANES = {"security", "security-b"}
+T1_FILES = {
+    "tests/test_document_engine_api.py",
+    "tests/test_document_engine_persistence.py",
+    "tests/test_s5_acceptance.py",
+}
 # Hashes of sorted node IDs from the verified, digest-bound #778 artifact.
 FROZEN_COLLECTIONS = {
     "b2-certified-baseline": (2870, "330ede351ec105ae1b31e1a0e5f7b29cb118ca14522d426d9d4adc1230b90f3f"),
@@ -99,6 +112,13 @@ def read_json(path, limit=MAX_JSON):
     return decode_json(raw)
 
 
+SHARD_FILES = read_json(Path(__file__).with_name("backend_shard_plan.json"))
+SHARD_PLAN = hashlib.sha256(json.dumps(
+    {"base_plan": PLAN, "execution": SHARD_EXECUTION, "files": SHARD_FILES},
+    sort_keys=True, separators=(",", ":"),
+).encode()).hexdigest()
+
+
 def node_set(nodes):
     require(isinstance(nodes, list) and nodes, "Missing node collection")
     require(all(isinstance(node, str) and node and "\n" not in node and "\r" not in node
@@ -169,7 +189,7 @@ def pack_lane(lane, read_report, identity, workflow_event_sha):
     """Compress repeated report rows by indexing the original collected node list."""
     validate_identity(identity)
     executions, collections = {}, {}
-    for name in EXECUTION[lane]:
+    for name in LANE_EXECUTION[lane]:
         report = read_report(name)
         require(type(report["exit_code"]) is int and report["exit_code"] == 0, "Test phase failed")
         nodes = report["collected"]
@@ -180,14 +200,15 @@ def pack_lane(lane, read_report, identity, workflow_event_sha):
             for row in report["reports"]
         ]
         executions[name] = {"collected": nodes, "reports": rows}
-    if lane == "security":
+    if lane in COLLECTION_LANES:
         for name in COLLECTIONS:
             report = read_report(name)
             require(type(report["exit_code"]) is int and report["exit_code"] == 0
                     and report["reports"] == [], "Invalid independent collection")
             collections[name] = report["collected"]
     result = {
-        "schema": SCHEMA, "plan": PLAN, "lane": lane, "identity": identity,
+        "schema": SCHEMA, "plan": SHARD_PLAN if lane in SHARD_EXECUTION else PLAN,
+        "lane": lane, "identity": identity,
         # On PR events this can be GitHub's temporary merge ref and is not source authorization.
         "workflow_event_sha": workflow_event_sha,
         "environment": {"os": platform.system(), "python": f"{sys.version_info.major}.{sys.version_info.minor}"},
@@ -218,7 +239,8 @@ def validate_lane(data, lane, expected):
     require(isinstance(data, dict) and set(data) == {
         "schema", "plan", "lane", "identity", "workflow_event_sha", "environment", "executions", "collections",
     }, "Invalid lane evidence schema")
-    require(type(data["schema"]) is int and data["schema"] == SCHEMA and data["plan"] == PLAN
+    plan = SHARD_PLAN if lane in SHARD_EXECUTION else PLAN
+    require(type(data["schema"]) is int and data["schema"] == SCHEMA and data["plan"] == plan
             and data["lane"] == lane, "Lane protocol or plan mismatch")
     require(isinstance(data["identity"], dict), "Invalid lane identity")
     validate_identity(data["identity"])
@@ -231,10 +253,10 @@ def validate_lane(data, lane, expected):
     require(isinstance(env, dict) and set(env) == {"os", "python"}
             and env["os"] in ("Linux", "Windows") and env["python"] == "3.12", "Unrecognized lane runtime")
     executions, collections = data["executions"], data["collections"]
-    require(isinstance(executions, dict) and set(executions) == set(EXECUTION[lane]),
+    require(isinstance(executions, dict) and set(executions) == set(LANE_EXECUTION[lane]),
             "Missing or unexpected execution phase")
     require(isinstance(collections, dict) and set(collections) == (
-        set(COLLECTIONS) if lane == "security" else set()), "Missing or unexpected collection")
+        set(COLLECTIONS) if lane in COLLECTION_LANES else set()), "Missing or unexpected collection")
     return ({phase: validate_phase(report) for phase, report in executions.items()},
             {name: node_set(nodes) for name, nodes in collections.items()})
 
@@ -259,15 +281,49 @@ def summarize(regression, security, identity):
     sec, collection = validate_lane(security, "security", identity)
     require(regression["workflow_event_sha"] == security["workflow_event_sha"]
             and regression["environment"] == security["environment"], "Lanes used different event or runtime")
-    combined = list(reg.values()) + list(sec.values())
-    observed = set().union(*combined)
+    return summarize_execution((reg, sec), collection)
+
+
+def summarize_shards(shards, identity):
+    require(set(shards) == set(SHARD_EXECUTION), "Missing or unexpected backend shard")
+    validated = {lane: validate_lane(data, lane, identity) for lane, data in shards.items()}
+    security = shards["security-b"]
+    require(all(data["workflow_event_sha"] == security["workflow_event_sha"]
+                and data["environment"] == security["environment"] for data in shards.values()),
+            "Shards used different event or runtime")
+    executions = {lane: execution for lane, (execution, _) in validated.items()}
+
+    for phase, family, filenames in (
+        ("regression", "regression", SHARD_FILES["regression_a"]),
+        ("B1-candidate", "security", SHARD_FILES["b1_candidate_a"]),
+    ):
+        first = set(filenames)
+        for shard in ("a", "b"):
+            require(all((node.partition("::")[0] in first) == (shard == "a")
+                        for node in executions[f"{family}-{shard}"][phase]),
+                    f"Execution differs from assigned shard: {family}-{shard}")
+
+    regression = executions["regression-a"]["regression"] | executions["regression-b"]["regression"]
+    require(any(node.partition("::")[0] in T1_FILES for node in regression),
+            "Missing Document Engine compatibility tests")
+    return summarize_execution(executions.values(), validated["security-b"][1])
+
+
+def summarize_execution(executions, collection):
+    by_phase = {}
+    node_count = 0
+    for execution in executions:
+        for phase, nodes in execution.items():
+            by_phase.setdefault(phase, set()).update(nodes)
+            node_count += len(nodes)
+    observed = set().union(*by_phase.values())
     expected = collection["full-collection"]
-    require(sum(map(len, combined)) == len(observed), "Node duplicated between phases or lanes")
+    require(node_count == len(observed), "Node duplicated between phases or lanes")
     require(observed == expected, "Executed nodes differ from independent full collection")
-    t2, t3 = sec["T2"], sec["T3"]
+    t2, t3 = by_phase["T2"], by_phase["T3"]
     require(t2 | t3 == collection["SEC-collection"] and TENANT_NODES <= t2, "SEC/T2/T3 coverage differs")
     assigned = assigned_phases(expected)
-    for phase, actual in (reg | sec).items():
+    for phase, actual in by_phase.items():
         require(actual == assigned[phase], f"Execution differs from its assigned phase: {phase}")
     for name, (count, digest) in FROZEN_COLLECTIONS.items():
         nodes = collection[name]
@@ -277,8 +333,8 @@ def summarize(regression, security, identity):
         "backend_unique_PASS": len(expected), "FAIL": 0, "SKIP": 0,
         "T2_PASS": len(t2), "T3_PASS": len(t3), "tenant_route_nodes": len(TENANT_NODES),
         "PostgreSQL": 16, "app_role": "sec001_app", "migrator_role": "sec001_migrator",
-        "B1_lanes": {name[3:]: len(sec[name]) for name in B1},
-        "B2_lanes": {name[3:]: len(sec[name]) for name in B2},
+        "B1_lanes": {name[3:]: len(by_phase[name]) for name in B1},
+        "B2_lanes": {name[3:]: len(by_phase[name]) for name in B2},
         "B2_certified_baseline_nodes_preserved": len(collection["b2-certified-baseline"]),
         "B2_first_candidate_nodes_preserved": len(collection["b2-first-candidate"]),
     }
@@ -296,20 +352,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     pack = commands.add_parser("pack")
-    pack.add_argument("lane", choices=tuple(EXECUTION))
+    pack.add_argument("lane", choices=tuple(LANE_EXECUTION))
     pack.add_argument("results", type=Path)
     pack.add_argument("output", type=Path)
     join = commands.add_parser("join")
     join.add_argument("regression", type=Path)
     join.add_argument("security", type=Path)
     join.add_argument("output", type=Path)
+    join_shards = commands.add_parser("join-shards")
+    join_shards.add_argument("artifacts", type=Path)
+    join_shards.add_argument("output", type=Path)
     options = parser.parse_args()
     identity = checkpoint_identity()
     if options.action == "pack":
         evidence = pack_lane(options.lane, lambda name: read_json(options.results / f"{name}.json", 8 * MAX_JSON),
                              identity, os.environ["GITHUB_SHA"])
-    else:
+    elif options.action == "join":
         evidence = summarize(read_json(options.regression), read_json(options.security), identity)
+    else:
+        artifact_dirs = {lane: artifact_name(identity["run_id"], identity["attempt"], lane)
+                         for lane in SHARD_EXECUTION}
+        require({path.name for path in options.artifacts.iterdir()} == set(artifact_dirs.values()),
+                "Missing or unexpected backend shard artifact")
+        evidence = summarize_shards({lane: read_json(options.artifacts / name / "lane.json")
+                                     for lane, name in artifact_dirs.items()}, identity)
     write_json(options.output, evidence)
 
 

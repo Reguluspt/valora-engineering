@@ -11,7 +11,14 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from backend_evidence import artifact_name, decode_json, expected_identity, summarize
+from backend_evidence import (
+    SHARD_EXECUTION,
+    artifact_name,
+    decode_json,
+    expected_identity,
+    summarize,
+    summarize_shards,
+)
 from scope import Repository, classification, require
 
 REPO = "Reguluspt/valora-engineering"
@@ -22,7 +29,8 @@ APP_ID = 6294289
 MAX_ARCHIVE = 2 * 1024 * 1024
 V1_BLOB = "89a07abcd7e977eff69978333b37c4da0d92adda"
 V2_BLOB = "8f9226e0f1cbcd0dd86da17fd6a1ce2b43084f03"
-WORKFLOW_VERSIONS = {V1_BLOB: 1, V2_BLOB: 2}
+V3_BLOB = "d9b3ce901e48f0ea45f60567eaa7e59ea249aaf5"
+WORKFLOW_VERSIONS = {V1_BLOB: 1, V2_BLOB: 2, V3_BLOB: 3}
 SOURCE = {"Verify exact source commit", "Require a valid CI route"}
 LIGHT = {
     "route": {"Classify the exact PR diff", "Preserve exact-source routing evidence"},
@@ -96,6 +104,22 @@ FULL_V2 = FULL | {
         "Preserve exact-source backend test node evidence",
     },
 }
+FULL_V3 = FULL | {
+    "server-foundation": FULL["server-foundation"] | {"Validate local worker orchestration tooling"},
+    "backend-regression (a)": FULL_V2["backend-regression"],
+    "backend-regression (b)": FULL_V2["backend-regression"],
+    "backend-security (a)": FULL_V2["backend-security"] - {
+        "Preflight Chromium startup",
+        "Build isolated NCCQ browser entry",
+    },
+    "backend-security (b)": FULL_V2["backend-security"],
+    "backend": LIGHT["backend"] | {
+        "Download exact-source backend shard evidence",
+        "Verify complete four-lane backend evidence",
+        "Preserve exact-source backend test node evidence",
+    },
+}
+FULL_CONTRACTS = {1: FULL, 2: FULL_V2, 3: FULL_V3}
 
 
 def request(path, token, *, method=None, json_body=None, limit=MAX_ARCHIVE):
@@ -171,8 +195,9 @@ def archive_member(artifacts, run, name, member, *, single=False):
 
 
 def validate_jobs(jobs, run, route, version=1):
-    require(route in {"FULL", "LIGHT"} and version in {1, 2}, "Unknown job contract")
-    full = FULL if version == 1 else FULL_V2
+    require(route in {"FULL", "LIGHT"} and version in FULL_CONTRACTS, "Unknown job contract")
+    require(version != 3 or route == "FULL", "Four-lane workflow requires FULL")
+    full = FULL_CONTRACTS[version]
     required = full if route == "FULL" else LIGHT
     names = [job["name"] for job in jobs]
     expected = set(full)
@@ -239,6 +264,24 @@ def require_trusted_workflow(repo, base, head, approval):
     return head_blob
 
 
+def reconcile_backend(artifacts, run, identity, version):
+    labels = tuple(SHARD_EXECUTION) if version == 3 else ("regression", "security")
+    names = {lane: artifact_name(run["id"], run["run_attempt"], lane) for lane in labels}
+    if version == 3:
+        prefix = artifact_name(run["id"], run["run_attempt"], "")
+        actual = [item["name"] for item in artifacts if item["name"].startswith(prefix)]
+        require(sorted(actual) == sorted(names.values()), "Missing, duplicate or unexpected backend shard artifact")
+    lanes = {lane: archive_member(artifacts, run, name, "lane.json", single=True)
+             for lane, name in names.items()}
+    if version == 3:
+        expected = summarize_shards(lanes, identity)
+    else:
+        expected = summarize(lanes["regression"], lanes["security"], identity)
+    require(all(data["environment"]["os"] == "Linux" for data in lanes.values()),
+            "GitHub backend evidence must use the Ubuntu runner contract")
+    return expected
+
+
 def validate_run(run, subject, repo, allow_light):
     head, base = subject["head"]["sha"], subject["base"]["sha"]
     require(
@@ -279,20 +322,9 @@ def validate_run(run, subject, repo, allow_light):
             )
         else:
             identity = expected_identity(run, base, head, actual["tree"], subject["number"], blob)
-            lanes = {
-                lane: archive_member(
-                    artifacts["artifacts"], run, artifact_name(run["id"], run["run_attempt"], lane),
-                    "lane.json", single=True,
-                )
-                for lane in ("regression", "security")
-            }
-            expected = summarize(lanes["regression"], lanes["security"], identity)
-            require(lanes["regression"]["environment"]["os"] == "Linux",
-                    "V2 GitHub backend evidence must use the Ubuntu runner contract")
+            expected = reconcile_backend(artifacts["artifacts"], run, identity, version)
             require(
-                isinstance(summary, dict)
-                and summary == expected
-                and all(type(summary[name]) is type(value) for name, value in expected.items()),
+                json.dumps(summary, sort_keys=True) == json.dumps(expected, sort_keys=True),
                 "Published backend summary differs from independent lane reconciliation",
             )
     return route

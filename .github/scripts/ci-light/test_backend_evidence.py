@@ -2,6 +2,7 @@ import ast
 import copy
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -59,6 +60,55 @@ class BackendGateTests(unittest.TestCase):
     def test_exact_union_uses_independent_collection(self):
         self.assertEqual(self.summary["backend_unique_PASS"], len(self.reports["full-collection"]["collected"]))
         self.assertEqual(self.summary["tenant_route_nodes"], 34)
+
+    def four_shards(self, identity=IDENTITY):
+        reports = copy.deepcopy(self.reports)
+        regression_a = "tests/test_s5_acceptance.py::test_compatibility"
+        regression_b = "test.py::test_first"
+        security_a = "tests/test_rt_b1_group_trio_postgresql.py::test_candidate"
+        security_b = "tests/test_rt_a3_price_work_postgresql.py::test_confirmation"
+        full = set(reports["full-collection"]["collected"])
+        full.remove("test.py::test_second")
+        full.update((regression_a, security_b))
+        reports["full-collection"] = phase(sorted(full), False)
+        shard_reports = {
+            "regression-a": {"regression": phase([regression_a])},
+            "regression-b": {"regression": phase([regression_b])},
+            "security-a": {"B1-candidate": phase([security_a])},
+            "security-b": reports | {"B1-candidate": phase([security_b])},
+        }
+        with patch.object(evidence.platform, "system", return_value="Linux"):
+            return {lane: evidence.pack_lane(lane, values.__getitem__, identity, EVENT_SHA)
+                    for lane, values in shard_reports.items()}
+
+    def test_four_shards_preserve_full_summary(self):
+        summary = evidence.summarize_shards(self.four_shards(), IDENTITY)
+        self.assertEqual(summary, self.summary | {
+            "backend_unique_PASS": self.summary["backend_unique_PASS"] + 1,
+            "B1_lanes": self.summary["B1_lanes"] | {"candidate": 2},
+        })
+
+    def test_four_shards_reject_incomplete_or_misassigned_evidence(self):
+        shards = self.four_shards()
+        failed_teardown = copy.deepcopy(shards)
+        report = failed_teardown["regression-a"]["executions"]["regression"]["reports"][2]
+        report[2] = "skipped"
+        with self.assertRaisesRegex(ValueError, "Non-passing test outcome"):
+            evidence.summarize_shards(failed_teardown, IDENTITY)
+        for label, update in (
+            ("missing shard", lambda data: data.pop("security-a")),
+            ("other attempt", lambda data: data["security-a"]["identity"].update(attempt=9)),
+            ("other workflow event", lambda data: data["security-a"].update(workflow_event_sha=HEAD)),
+        ):
+            data = copy.deepcopy(shards)
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                update(data)
+                evidence.summarize_shards(data, IDENTITY)
+        first = shards["regression-a"]["executions"]
+        second = shards["regression-b"]["executions"]
+        first["regression"], second["regression"] = second["regression"], first["regression"]
+        with self.assertRaisesRegex(ValueError, "assigned shard"):
+            evidence.summarize_shards(shards, IDENTITY)
 
     def test_missing_duplicate_replaced_node_and_collection_fail(self):
         for label, mutate in [
@@ -246,6 +296,115 @@ class BackendGateTests(unittest.TestCase):
         next(j for j in jobs if j["name"] == "backend-regression").update(conclusion="success")
         with self.assertRaisesRegex(ValueError, "inconsistent with LIGHT"):
             publish.validate_jobs(jobs, RUN, "LIGHT", version=2)
+
+    def validate_four_lane(self, *, adjust=None, adjust_artifacts=None, approval=None,
+                           blob=publish.V3_BLOB, route="FULL"):
+        actual = {"base": BASE, "merge_base": BASE, "head": HEAD, "tree": TREE,
+                  "paths": [{"path": "docs/index.md", "status": "M"}], "route": route}
+        receipt = actual | {"static_checks": {"result": "PASS"}}
+        identity = evidence.expected_identity(COMPLETED, BASE, HEAD, TREE, SUBJECT["number"], blob)
+        lanes = self.four_shards(identity)
+        summary = evidence.summarize_shards(lanes, identity)
+        jobs = [{**RUN, "run_id": RUN["id"], "name": name, "status": "completed", "conclusion": "success",
+                 "steps": [{"name": step, "status": "completed", "conclusion": "success"}
+                           for step in sorted(steps)]}
+                for name, steps in publish.FULL_V3.items()]
+        names = {lane: evidence.artifact_name(RUN["id"], RUN["run_attempt"], lane) for lane in lanes}
+        entries = {name: ("lane.json", lanes[lane]) for lane, name in names.items()}
+        entries["valora-ci-route-2"] = ("valora-ci-route.json", receipt)
+        entries[f"backend-node-evidence-{HEAD}"] = ("summary.json", summary)
+        if adjust is not None:
+            adjust(jobs, entries, names)
+
+        artifacts, archives = [], {}
+        for index, (name, (member, value)) in enumerate(entries.items(), start=1):
+            raw = ArchiveTests.archive([(member, json.dumps(value))])
+            archives[f"actions/artifacts/{index}/zip"] = raw
+            artifacts.append({
+                "id": index, "name": name, "expired": False, "size_in_bytes": len(raw),
+                "created_at": COMPLETED["run_started_at"], "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                "workflow_run": {"id": RUN["id"], "repository_id": publish.REPO_ID, "head_sha": HEAD},
+            })
+        if adjust_artifacts is not None:
+            adjust_artifacts(artifacts, names)
+
+        class Repo:
+            def commit(self, sha):
+                return sha
+
+            def git(self, _, ref):
+                return (publish.V1_BLOB if ref.startswith(BASE) else blob).encode()
+
+        with (
+            patch.object(publish, "classification", return_value=actual),
+            patch.object(publish, "request", side_effect=lambda path, _: archives[path]),
+            patch.object(publish, "get", side_effect=[
+                {"jobs": jobs, "total_count": len(jobs)},
+                {"artifacts": artifacts, "total_count": len(artifacts)},
+            ]),
+            patch.dict(os.environ, {"READ_TOKEN": "stub", "APPROVED_FULL_WORKFLOW":
+                                    approval if approval is not None else f"{BASE}:{HEAD}:{blob}"}),
+        ):
+            return publish.validate_run(COMPLETED, SUBJECT, Repo(), allow_light=True)
+
+    def test_v3_full_requires_exact_protected_blob_and_all_jobs(self):
+        self.assertEqual(self.validate_four_lane(), "FULL")
+        with self.assertRaisesRegex(ValueError, "lacks an exact protected approval"):
+            self.validate_four_lane(approval=f"{BASE}:{HEAD}:{publish.V2_BLOB}")
+        with self.assertRaisesRegex(ValueError, "No verifier for the exact CI workflow blob"):
+            self.validate_four_lane(blob="d" * 40)
+        with self.assertRaisesRegex(ValueError, "Four-lane workflow requires FULL"):
+            self.validate_four_lane(route="LIGHT")
+        with self.assertRaisesRegex(ValueError, "CI jobs are missing"):
+            self.validate_four_lane(adjust=lambda jobs, *_: jobs.pop())
+
+        def skip_chromium(jobs, *_):
+            security = next(job for job in jobs if job["name"] == "backend-security (b)")
+            preflight = next(step for step in security["steps"] if step["name"] == "Preflight Chromium startup")
+            preflight["conclusion"] = "skipped"
+
+        with self.assertRaisesRegex(ValueError, "backend-security .*Preflight Chromium startup"):
+            self.validate_four_lane(adjust=skip_chromium)
+
+    def test_v3_full_rejects_incomplete_or_mismatched_archives(self):
+        def wrong_attempt(_, entries, names):
+            lane = entries[names["security-a"]][1]
+            lane["identity"] = lane["identity"] | {"attempt": 1}
+
+        def wrong_summary(_, entries, _names):
+            entries[f"backend-node-evidence-{HEAD}"][1]["B2_lanes"]["opponent"] = True
+
+        def windows_runtime(_, entries, names):
+            for name in names.values():
+                entries[name][1]["environment"]["os"] = "Windows"
+
+        for error, adjust in (
+            ("backend shard artifact", lambda _, entries, names: entries.pop(names["security-a"])),
+            ("backend shard artifact", lambda _, entries, names: entries.update({
+                "valora-backend-42-2-security": entries[names["security-a"]],
+            })),
+            ("trusted pipeline identity", wrong_attempt),
+            ("summary differs", wrong_summary),
+            ("Ubuntu runner contract", windows_runtime),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.validate_four_lane(adjust=adjust)
+
+    def test_v3_full_rejects_duplicate_expired_or_corrupt_shard_archive(self):
+        def duplicate(artifacts, shard):
+            artifacts.append(shard.copy())
+
+        for error, change in (
+            ("backend shard artifact", duplicate),
+            ("Missing or ambiguous artifact", lambda _, shard: shard.update(expired=True)),
+            ("Artifact digest mismatch", lambda _, shard: shard.update(digest="sha256:wrong")),
+        ):
+            def adjust(artifacts, names):
+                shard = next(artifact for artifact in artifacts if artifact["name"] == names["security-b"])
+                change(artifacts, shard)
+
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.validate_four_lane(adjust_artifacts=adjust)
 
 
 class ArchiveTests(unittest.TestCase):
