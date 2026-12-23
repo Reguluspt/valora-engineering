@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tarfile
+import time
 
 import psycopg
 from psycopg import sql
@@ -166,10 +167,16 @@ def run_tests(name, arguments, env, collect=False, *, backend=BACKEND):
     report = destination / f"{name}.json"
     if report.exists():
         raise RuntimeError(f"Refusing to reuse pytest evidence: {name}")
+    started = time.perf_counter()
     subprocess.run(
         [sys.executable, str(backend.parent / ".github" / "scripts" / "sec001_pg_fixture.py"), "_pytest", str(report), *arguments],
         cwd=backend, env=env, check=True,
     )
+    timing_dir = env.get("VALORA_BENCH_TIMING_DIR")
+    if timing_dir:
+        with (Path(timing_dir) / f"{name}.subprocess.json").open("x", encoding="utf-8") as stream:
+            json.dump({"phase": name, "collect_only": collect,
+                       "wall_seconds": time.perf_counter() - started}, stream)
     result = json.loads(report.read_text(encoding="utf-8"))
     nodes = result["collected"]
     if not nodes or len(nodes) != len(set(nodes)):
@@ -191,6 +198,9 @@ def run_tests(name, arguments, env, collect=False, *, backend=BACKEND):
 
 def pytest_child(report_path, arguments):
     import pytest
+
+    timing_dir = os.environ.get("VALORA_BENCH_TIMING_DIR")
+    timings = []
 
     class Evidence:
         def __init__(self):
@@ -215,10 +225,21 @@ def pytest_child(report_path, arguments):
                     if key == "rt_b2_chromium":
                         row[key] = value
             self.reports.append(row)
+            if timing_dir:
+                timings.append({"node": report.nodeid, "phase": report.when,
+                                "outcome": report.outcome, "seconds": report.duration})
 
     evidence = Evidence()
+    wall_start = time.perf_counter()
+    cpu_start = time.process_time()
     code = pytest.main(["-pno:cacheprovider", "-vv", "-rs", "--tb=short", *arguments],
                        plugins=[evidence])
+    if timing_dir:
+        destination = Path(timing_dir) / f"{Path(report_path).stem}.pytest.json"
+        with destination.open("x", encoding="utf-8") as stream:
+            json.dump({"wall_seconds": time.perf_counter() - wall_start,
+                       "process_cpu_seconds": time.process_time() - cpu_start,
+                       "exit_code": int(code), "phases": timings}, stream)
     Path(report_path).write_text(json.dumps({
         "exit_code": int(code), "collected": evidence.collected, "reports": evidence.reports,
     }, indent=2) + "\n", encoding="utf-8")
