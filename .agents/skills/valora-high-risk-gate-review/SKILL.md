@@ -11,3 +11,5 @@ description: Dispatch and verify independent native review on one frozen Valora 
 4. Require exact-head CI SUCCESS, applicable local checks and zero unresolved material findings before Gate PASS. If a correction changes HEAD, renew required review and CI. Record PASS, PASS WITH REQUIRED FIXES, FAIL or INCOMPLETE under the [Gate checklist](../../../docs/templates/VALORA_GATE_REVIEW_CHECKLIST.md).
 
 Stop at the Gate verdict. Preserve Draft on an incomplete or unauthorized transition. For authorized integration only, use [integration closeout](../valora-integration-closeout/SKILL.md).
+
+After verifying Engineering authority, an authorized task may consult procedure `valora-high-risk-gate-review` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.

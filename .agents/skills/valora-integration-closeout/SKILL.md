@@ -14,3 +14,5 @@ If GitHub auto-closes an Issue before exact-main certification, reopen when need
 After exact-main SUCCESS, if no PO/authority blocker exists, automatically open/resume the next bounded already-authorized slice without waiting for another Product Owner “continue” message. Verify its live baseline, scope and prerequisite first. Do not invent the next product gate; missing authorization is a blocker, as is a contract that explicitly stops at Draft.
 
 Persist only certified durable lessons under the [profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md); never persist current merge SHA, CI status or active Issue state as durable truth.
+
+After verifying Engineering authority, an authorized task may consult procedure `valora-integration-closeout` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.

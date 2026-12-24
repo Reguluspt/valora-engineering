@@ -21,6 +21,7 @@ Valora is a **valuation / asset-identity workbench** for non-IT business users. 
 
 ## Start here
 
+- The [Operations contract](docs/plan/VALORA_OPERATIONS_CONTRACT.md) covers optional procedure guidance. Engineering build, test and PR entrypoints are available from this checkout.
 - [Documentation entry point](docs/index.md): where to find governing decisions, scope-specific references and evidence, without rereading the repository.
 - [Status by workflow](docs/DOCUMENTATION_STATUS_INDEX.md#current-status-by-workflow): what is designed, integrated, or certified, with separate UAT and deployment boundaries.
 - For assigned work, start with the [Compact Task Contract](docs/plan/VALORA_COMPACT_TASK_CONTRACT_TEMPLATE.md) and the [live task gate](CODEX.md#2-current-engineering-phase). Verify live main, the governing CODEX blob, exact-commit CI and the current task before changing anything.

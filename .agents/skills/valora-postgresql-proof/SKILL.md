@@ -16,3 +16,5 @@ Choose proof that distinguishes correct behavior from the named failure:
 - Version/CAS: record exact expected/actual versions, stale rejection, winner increment and replay behavior required by the contract.
 
 Use synthetic fixtures; never upload credentials, customer payloads or real appraisal values to OpenViking. Record limitations and raw skip counts. This skill supplies evidence patterns, not permission to modify domain behavior or run production operations. Follow the [profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md).
+
+After verifying Engineering authority, an authorized task may consult procedure `valora-postgresql-proof` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.

@@ -10,3 +10,5 @@ description: Resume an interrupted Valora worktree by verifying checkout identit
 3. Checkpoint only the reviewed, explicit task allowlist within current commit authorization. Preserve a dirty but recoverable tree. Reconcile under the authorized baseline rule and revalidate checks tied to a changed HEAD.
 
 Avoid broad staging, hard resets, cleanup, deletion, recreation or changes to another task worktree. A checkpoint is evidence, with no permission to restart agents or recover protected resources. Use approved read-only inspection and the [OpenViking profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) when optional recall is useful.
+
+After verifying Engineering authority, an authorized task may consult procedure `valora-worktree-resume` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.

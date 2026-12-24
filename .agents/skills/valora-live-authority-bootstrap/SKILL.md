@@ -24,3 +24,5 @@ Next authorized action:
 ```
 
 When called by [session bootstrap](../valora-session-bootstrap/SKILL.md), return this record to the caller. When called alone, display it. Use the [OpenViking profile](../../../docs/plan/VALORA_OPENVIKING_OPERATING_PROFILE_V1.md) after live verification if needed.
+
+After verifying Engineering authority, an authorized task may consult procedure `valora-live-authority-bootstrap` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.
