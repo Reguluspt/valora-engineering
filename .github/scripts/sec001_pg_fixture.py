@@ -15,6 +15,7 @@ from psycopg import sql
 
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
+SHARD_PLAN = Path(__file__).with_name("ci-light") / "backend_shard_plan.json"
 SEC_FILES = [
     "tests/test_document_engine_tenant_postgresql.py",
     "tests/test_document_engine_migration_postgresql.py",
@@ -225,14 +226,24 @@ def pytest_child(report_path, arguments):
     return int(code)
 
 
-def regression():
+def regression(shard=None):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     isolated = SEC_FILES + [path for _, _, files in B1_LANES.values() for path in files]
     isolated += [path for _, files in B2_LANES.values() for path in files]
     arguments = [f"--ignore={name}" for name in isolated]
+    if shard is not None:
+        manifest = json.loads(SHARD_PLAN.read_text(encoding="utf-8"))
+        first = [path for path in manifest["regression_a"]
+                 if path not in isolated and (BACKEND / path).is_file()]
+        if shard == "a":
+            if not first:
+                raise RuntimeError("Regression shard A has no test modules")
+            arguments.extend(first)
+        else:
+            arguments.extend(f"--ignore={name}" for name in first)
     nodes = run_tests("regression", arguments, env)
     t1 = [node for node in nodes if node.split("::", 1)[0] in T1_FILES]
-    if not t1:
+    if shard is None and not t1:
         raise RuntimeError("Missing Document Engine compatibility tests")
     print(json.dumps({"phase": "T1", "PASS": len(t1), "FAIL": 0, "SKIP": 0}), flush=True)
 
@@ -428,10 +439,12 @@ def b1_ci_opponent(env, database, owner_password):
             assert read_hba() == original
 
 
-def run_b1_lanes(env):
+def run_b1_lanes(env, *, shard=None):
     actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=BACKEND, text=True).strip()
     if os.environ.get("GITHUB_ACTIONS") != "true" or env["VALORA_EXPECTED_SOURCE_SHA"] != actual:
         raise RuntimeError("B1 CI fixture requires the genuine verified GitHub Actions source")
+    if shard is not None:
+        first = set(json.loads(SHARD_PLAN.read_text(encoding="utf-8"))["b1_candidate_a"])
     passwords = {role: secrets.token_hex(24) for role in B1_ROLES}
     for password in passwords.values():
         print(f"::add-mask::{password}", flush=True)
@@ -459,6 +472,8 @@ def run_b1_lanes(env):
             }
     by_lane = {}
     for name, (database, revision, files) in B1_LANES.items():
+        if shard == "a" and name != "candidate":
+            continue
         owner = B1_ROLES[0]
         settings = {**env, "VALORA_ENV": "test", "POSTGRES_DB": database, "POSTGRES_USER": owner,
                     "POSTGRES_PASSWORD": passwords[owner], "VALORA_RT_B1_LANE": name,
@@ -472,10 +487,14 @@ def run_b1_lanes(env):
             with db.cursor() as cursor:
                 grant_lane(cursor, revision)
         if name == "candidate":
-            with b1_ci_opponent(settings, database, passwords[owner]) as opponent:
-                by_lane["opponent"] = run_tests("B1-opponent", [*files, "-k", B1_OPPONENT_NODES],
-                    {**settings, "VALORA_RT_B1_WRITER_PASSWORD": opponent})
-            by_lane[name] = run_tests(f"B1-{name}", [*files, "-k", f"not ({B1_OPPONENT_NODES})"], settings)
+            if shard != "a":
+                with b1_ci_opponent(settings, database, passwords[owner]) as opponent:
+                    by_lane["opponent"] = run_tests("B1-opponent", [*files, "-k", B1_OPPONENT_NODES],
+                        {**settings, "VALORA_RT_B1_WRITER_PASSWORD": opponent})
+            candidate_files = files if shard is None else [file for file in files if (file in first) == (shard == "a")]
+            if not candidate_files:
+                raise RuntimeError("B1 candidate shard has no test modules")
+            by_lane[name] = run_tests(f"B1-{name}", [*candidate_files, "-k", f"not ({B1_OPPONENT_NODES})"], settings)
         else:
             by_lane[name] = run_tests(f"B1-{name}", files, settings)
     return by_lane
@@ -605,7 +624,7 @@ def certified_baseline_nodes(env):
     return nodes
 
 
-def security_setup():
+def security_environment():
     app_password, migrator_password = provision()
     env = {
         **os.environ, "PYTHONDONTWRITEBYTECODE": "1",
@@ -616,15 +635,21 @@ def security_setup():
         "VALORA_ENV": "local", "BACKEND_CORS_ORIGINS": "http://localhost:5173",
     }
     env.pop("TEST_DATABASE_URL", None)
-    migrator = {**env, "POSTGRES_USER": "sec001_migrator", "POSTGRES_PASSWORD": migrator_password}
+    return env
+
+
+def security_setup():
+    env = security_environment()
+    migrator = {**env, "POSTGRES_USER": "sec001_migrator",
+                "POSTGRES_PASSWORD": env["VALORA_SEC001_MIGRATOR_PASSWORD"]}
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "a3252c0f0001"],
                    cwd=BACKEND, env=migrator, check=True)
     with psycopg.connect(host="127.0.0.1", port=55432, dbname="valora_sec001_stage1",
-                         user="sec001_migrator", password=migrator_password) as db:
+                         user="sec001_migrator", password=migrator["POSTGRES_PASSWORD"]) as db:
         db.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE INSERT, UPDATE, DELETE ON TABLES FROM sec001_app")
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=migrator, check=True)
     with psycopg.connect(host="127.0.0.1", port=55432, dbname="valora_sec001_stage1",
-                         user="sec001_migrator", password=migrator_password) as db:
+                         user="sec001_migrator", password=migrator["POSTGRES_PASSWORD"]) as db:
         for relation in (B1_ADMISSION, *B1_FACTS):
             assert db.execute("SELECT has_table_privilege('sec001_app', %s, 'INSERT, UPDATE, DELETE, TRUNCATE')",
                               (relation,)).fetchone() == (False,)
@@ -641,8 +666,8 @@ def security_setup():
     destination = Path(env["RUNNER_TEMP"]) / "valora-sec001-results"
     return env, destination, expected, t2, t3
 
-def security_remaining(env):
-    b1 = run_b1_lanes(env)
+def security_remaining(env, *, shard=None):
+    b1 = run_b1_lanes(env, shard=shard)
     b2 = run_b2_lanes(env)
     complete = run_tests("full-collection", ["--collect-only"], env, collect=True)
     baseline = certified_baseline_nodes(env)
@@ -688,9 +713,16 @@ if __name__ == "__main__":
         raise SystemExit(pytest_child(sys.argv[2], sys.argv[3:]))
     if sys.argv[1] == "regression":
         regression()
+    elif sys.argv[1] in ("regression-a", "regression-b"):
+        regression(sys.argv[1][-1])
     elif sys.argv[1] == "security":
         security()
     elif sys.argv[1] == "security-lane":
         security_lane()
+    elif sys.argv[1] == "security-a":
+        run_b1_lanes(security_environment(), shard="a")
+    elif sys.argv[1] == "security-b":
+        env, _, _, _, _ = security_setup()
+        security_remaining(env, shard="b")
     else:
-        raise SystemExit("Expected regression, security or security-lane")
+        raise SystemExit("Expected regression[-a|-b] or security[-lane|-a|-b]")
