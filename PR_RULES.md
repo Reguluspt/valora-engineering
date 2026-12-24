@@ -3,6 +3,8 @@
 **Created:** 2026-07-06
 **Applies to:** Every PR in the Valora repository
 
+When a task uses a certified Operations procedure, record the exact local pin under the [Operations contract](docs/plan/VALORA_OPERATIONS_CONTRACT.md). Engineering PRs satisfy all checks in this document and require no Operations credentials.
+
 ## 1. PR Size
 
 Each PR should be small and focused.

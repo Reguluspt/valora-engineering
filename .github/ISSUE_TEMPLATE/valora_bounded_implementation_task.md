@@ -334,3 +334,5 @@ Runtime/product authority changed:
 Forbidden/downstream scope changed: NO
 READY FOR GATE REVIEW: YES | NO
 ```
+
+If the task uses authorized Operations guidance, record the verified local pin under the [Operations contract](../../docs/plan/VALORA_OPERATIONS_CONTRACT.md). Keep private release evidence in the designated task store.

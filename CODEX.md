@@ -40,6 +40,8 @@ Do **not** invent domain behavior. If ambiguous: stop and request an ADR or Desi
 
 Historical Sprint 0 planning docs under `docs/01_*` … `docs/05_*` and historical S12-R remediation prose are **historical records**, not the live gate.
 
+For authorized procedure lookup, use the [Operations contract](docs/plan/VALORA_OPERATIONS_CONTRACT.md). The authority order and all Engineering permission, security and evidence requirements apply to every Operations procedure.
+
 ## 2. Current Engineering Phase
 
 ```text
