@@ -9,7 +9,7 @@
 - Changed-path manifest:
 - ADR needed:
 
-- Verified [Operations procedure pin](../docs/plan/VALORA_OPERATIONS_CONTRACT.md), if used (link sanitized evidence only):
+- Verified [Operations procedure pin](https://github.com/Reguluspt/valora-engineering/blob/main/docs/plan/VALORA_OPERATIONS_CONTRACT.md), if used (link sanitized evidence only):
 
 ## Candidate identity
 
