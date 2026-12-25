@@ -39,28 +39,34 @@
           "line_id": "b1eafb44-7e8b-5d7e-bf44-8836de54b2eb",
           "section": 0,
           "stt": 1,
+          "stt_display": "01",
           "name": "Thiết bị mẫu 001",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-001, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "2db93d4b-f33d-5e3d-b8c7-729b2a3af622",
           "section": 0,
           "stt": 2,
+          "stt_display": "02",
           "name": "Thiết bị mẫu 002",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-002, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "cf0b07df-01b9-5f9c-bee7-8c5058a1770f",
           "section": 1,
           "stt": 1,
+          "stt_display": "01",
           "name": "Thiết bị mẫu 003",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-003, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         }
       ],
       "slots": [
@@ -239,1351 +245,1651 @@
           "line_id": "0cc8a951-7fb8-5e4a-84bb-ad6783801fee",
           "section": 0,
           "stt": 1,
+          "stt_display": "01",
           "name": "Thiết bị mẫu 001",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-001, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "cffed684-f762-5589-ad0c-ea02cc9cf35a",
           "section": 0,
           "stt": 2,
+          "stt_display": "02",
           "name": "Thiết bị mẫu 002",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-002, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "c4b21612-f5d3-5a5f-b409-b6ce41d8f1ee",
           "section": 0,
           "stt": 3,
+          "stt_display": "03",
           "name": "Thiết bị mẫu 003",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-003, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "afacd927-2764-504e-b344-53625de64faa",
           "section": 0,
           "stt": 4,
+          "stt_display": "04",
           "name": "Thiết bị mẫu 004",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-004, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "8f49f158-2320-58f7-9996-975027e28d05",
           "section": 0,
           "stt": 5,
+          "stt_display": "05",
           "name": "Thiết bị mẫu 005",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-005, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "82d67d09-ba55-5ab9-9e5e-e1a837b8b235",
           "section": 0,
           "stt": 6,
+          "stt_display": "06",
           "name": "Thiết bị mẫu 006",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-006, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "246e5f54-2506-59a0-a331-b041bba7dda9",
           "section": 0,
           "stt": 7,
+          "stt_display": "07",
           "name": "Thiết bị mẫu 007",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-007, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "d7b86ec7-38ba-50aa-beda-6ee56e25a6a0",
           "section": 0,
           "stt": 8,
+          "stt_display": "08",
           "name": "Thiết bị mẫu 008",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-008, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "05c1b602-d17d-5e23-946c-934968a06987",
           "section": 0,
           "stt": 9,
+          "stt_display": "09",
           "name": "Thiết bị mẫu 009",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-009, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "8f0b7a8b-e0bd-5558-9221-11d3ee320032",
           "section": 0,
           "stt": 10,
+          "stt_display": "10",
           "name": "Thiết bị mẫu 010",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-010, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "8885d2e1-0802-550c-be80-aa610a3a3b6c",
           "section": 0,
           "stt": 11,
+          "stt_display": "11",
           "name": "Thiết bị mẫu 011",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-011, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "641a7964-4426-5337-8f2d-44583d0ad869",
           "section": 0,
           "stt": 12,
+          "stt_display": "12",
           "name": "Thiết bị mẫu 012",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-012, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "97e4574a-bced-5427-93c4-47503c9ea0cc",
           "section": 0,
           "stt": 13,
+          "stt_display": "13",
           "name": "Thiết bị mẫu 013",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-013, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "89320dd5-509c-5adf-b35e-05934dd8bd61",
           "section": 0,
           "stt": 14,
+          "stt_display": "14",
           "name": "Thiết bị mẫu 014",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-014, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "bbbee5c4-8396-5726-9985-9c10c64e1c1d",
           "section": 0,
           "stt": 15,
+          "stt_display": "15",
           "name": "Thiết bị mẫu 015",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-015, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "3e8648c8-719f-5fab-a214-4ee9c0fb74b4",
           "section": 0,
           "stt": 16,
+          "stt_display": "16",
           "name": "Thiết bị mẫu 016",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-016, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "af808c04-a444-5e95-9882-636f600644a2",
           "section": 0,
           "stt": 17,
+          "stt_display": "17",
           "name": "Thiết bị mẫu 017",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-017, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "14eb3021-2081-567d-b8b0-29acaabf28c3",
           "section": 0,
           "stt": 18,
+          "stt_display": "18",
           "name": "Thiết bị mẫu 018",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-018, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "cd99b0ae-8b3d-5f81-85cb-9cb8c1f15fb0",
           "section": 0,
           "stt": 19,
+          "stt_display": "19",
           "name": "Thiết bị mẫu 019",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-019, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "d3ca9ba0-71ec-558c-9675-b86b6d0023b3",
           "section": 0,
           "stt": 20,
+          "stt_display": "20",
           "name": "Thiết bị mẫu 020",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-020, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "1221e772-101b-501c-b431-79233dc6b565",
           "section": 0,
           "stt": 21,
+          "stt_display": "21",
           "name": "Thiết bị mẫu 021",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-021, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "dc654e88-da27-5eb1-a7e2-4980012b441d",
           "section": 0,
           "stt": 22,
+          "stt_display": "22",
           "name": "Thiết bị mẫu 022",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-022, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "0c2b8616-e810-5b91-97c3-f59a5d64d4fa",
           "section": 0,
           "stt": 23,
+          "stt_display": "23",
           "name": "Thiết bị mẫu 023",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-023, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "9fa61364-cbb8-5b59-a2bb-5978acbd827d",
           "section": 0,
           "stt": 24,
+          "stt_display": "24",
           "name": "Thiết bị mẫu 024",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-024, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "6825ed51-0263-5333-b8ad-b6dc73e6cc44",
           "section": 0,
           "stt": 25,
+          "stt_display": "25",
           "name": "Thiết bị mẫu 025",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-025, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "05ad7ba9-bb37-528f-b045-3d33c8da6444",
           "section": 0,
           "stt": 26,
+          "stt_display": "26",
           "name": "Thiết bị mẫu 026",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-026, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "eca878d0-3175-549f-94a0-786a414b6445",
           "section": 0,
           "stt": 27,
+          "stt_display": "27",
           "name": "Thiết bị mẫu 027",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-027, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "8abe83c8-d44e-59ad-b7a4-ac36b91293e5",
           "section": 0,
           "stt": 28,
+          "stt_display": "28",
           "name": "Thiết bị mẫu 028",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-028, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "f1b94a3d-3348-555c-9a6b-eb2b5296e1a5",
           "section": 0,
           "stt": 29,
+          "stt_display": "29",
           "name": "Thiết bị mẫu 029",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-029, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "9c6f59e8-1573-53ab-9e62-5910231d2169",
           "section": 0,
           "stt": 30,
+          "stt_display": "30",
           "name": "Thiết bị mẫu 030",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-030, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "92941e2b-9fc3-5b1a-bca3-3a06e04cb1ae",
           "section": 0,
           "stt": 31,
+          "stt_display": "31",
           "name": "Thiết bị mẫu 031",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-031, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "c10d7924-3dde-52ac-aeaa-4228f9650c76",
           "section": 0,
           "stt": 32,
+          "stt_display": "32",
           "name": "Thiết bị mẫu 032",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-032, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "376a9e1d-1b57-5226-913b-7d28b9b40e10",
           "section": 0,
           "stt": 33,
+          "stt_display": "33",
           "name": "Thiết bị mẫu 033",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-033, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "53ccec88-d9e6-53ee-96c8-0d2346450ba7",
           "section": 0,
           "stt": 34,
+          "stt_display": "34",
           "name": "Thiết bị mẫu 034",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-034, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "c4311666-fddc-5ad8-a25f-6bee04a1aeaf",
           "section": 0,
           "stt": 35,
+          "stt_display": "35",
           "name": "Thiết bị mẫu 035",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-035, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "b2695a83-d303-5c47-8bc7-2d08214fa6ad",
           "section": 0,
           "stt": 36,
+          "stt_display": "36",
           "name": "Thiết bị mẫu 036",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-036, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "2056cc41-37d8-500f-b99c-ed5d3fe3583e",
           "section": 0,
           "stt": 37,
+          "stt_display": "37",
           "name": "Thiết bị mẫu 037",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-037, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "7b4faa7a-ffc1-516d-a9c1-2071e251d540",
           "section": 0,
           "stt": 38,
+          "stt_display": "38",
           "name": "Thiết bị mẫu 038",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-038, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "fce9d25c-8f63-5367-8e53-74a0788f67bc",
           "section": 0,
           "stt": 39,
+          "stt_display": "39",
           "name": "Thiết bị mẫu 039",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-039, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "99188eb5-502a-56f7-8dda-1a88c90b9c03",
           "section": 0,
           "stt": 40,
+          "stt_display": "40",
           "name": "Thiết bị mẫu 040",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-040, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "fd357960-4d3a-5ad9-a92b-b391b58b5e76",
           "section": 0,
           "stt": 41,
+          "stt_display": "41",
           "name": "Thiết bị mẫu 041",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-041, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "6eacefb5-874a-53cd-af22-92740d833c5c",
           "section": 0,
           "stt": 42,
+          "stt_display": "42",
           "name": "Thiết bị mẫu 042",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-042, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "a7cd1a24-ac4d-50cf-b82b-0202fa88b75d",
           "section": 0,
           "stt": 43,
+          "stt_display": "43",
           "name": "Thiết bị mẫu 043",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-043, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "3982a642-0c5e-56f9-8ed1-4223b328b363",
           "section": 0,
           "stt": 44,
+          "stt_display": "44",
           "name": "Thiết bị mẫu 044",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-044, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "c9215333-f471-5f4f-8735-ba2bc82651f1",
           "section": 0,
           "stt": 45,
+          "stt_display": "45",
           "name": "Thiết bị mẫu 045",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-045, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "9db7921a-ca9c-5348-90cb-7928c70076c6",
           "section": 0,
           "stt": 46,
+          "stt_display": "46",
           "name": "Thiết bị mẫu 046",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-046, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "e32bfd06-8250-5ad4-96cc-31b1bc1bca7f",
           "section": 0,
           "stt": 47,
+          "stt_display": "47",
           "name": "Thiết bị mẫu 047",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-047, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "23977804-7df9-57df-b1ac-d56848b7203f",
           "section": 0,
           "stt": 48,
+          "stt_display": "48",
           "name": "Thiết bị mẫu 048",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-048, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "b97c20a8-fff1-5eb7-bfca-1ec46bebca5d",
           "section": 0,
           "stt": 49,
+          "stt_display": "49",
           "name": "Thiết bị mẫu 049",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-049, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "d2d2fbb7-de30-561c-8b11-dbb0e0d49e6b",
           "section": 0,
           "stt": 50,
+          "stt_display": "50",
           "name": "Thiết bị mẫu 050",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-050, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "6023be3e-7120-5a51-890d-f765eea258f0",
           "section": 0,
           "stt": 51,
+          "stt_display": "51",
           "name": "Thiết bị mẫu 051",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-051, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "61cca891-2c21-5730-97a8-4a31c61940f2",
           "section": 0,
           "stt": 52,
+          "stt_display": "52",
           "name": "Thiết bị mẫu 052",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-052, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "23c8f12b-468a-5c45-ae08-028b8d611268",
           "section": 0,
           "stt": 53,
+          "stt_display": "53",
           "name": "Thiết bị mẫu 053",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-053, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "3b55e840-b80c-50c7-8a50-8a2bfa271766",
           "section": 0,
           "stt": 54,
+          "stt_display": "54",
           "name": "Thiết bị mẫu 054",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-054, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "fab2b46b-9c86-590d-a749-8f282b8ce501",
           "section": 0,
           "stt": 55,
+          "stt_display": "55",
           "name": "Thiết bị mẫu 055",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-055, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "b42528e0-768b-5a16-b725-38093c1895f8",
           "section": 0,
           "stt": 56,
+          "stt_display": "56",
           "name": "Thiết bị mẫu 056",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-056, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "9efd7e78-89b0-5cd6-85d2-e600aab127b1",
           "section": 0,
           "stt": 57,
+          "stt_display": "57",
           "name": "Thiết bị mẫu 057",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-057, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "4645582f-748b-534f-acbe-46c5fb7fe126",
           "section": 0,
           "stt": 58,
+          "stt_display": "58",
           "name": "Thiết bị mẫu 058",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-058, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "a514fc94-2e1a-5e14-867c-bab1d78970ab",
           "section": 0,
           "stt": 59,
+          "stt_display": "59",
           "name": "Thiết bị mẫu 059",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-059, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "23ad5785-ee44-5c43-8dcd-aa75d20896da",
           "section": 0,
           "stt": 60,
+          "stt_display": "60",
           "name": "Thiết bị mẫu 060",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-060, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "8c00c4e2-de07-5daa-8f73-6c43c8e42995",
           "section": 1,
           "stt": 1,
+          "stt_display": "01",
           "name": "Thiết bị mẫu 061",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-061, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "8a04d11b-6df0-5936-b37e-02f35dffa3f5",
           "section": 1,
           "stt": 2,
+          "stt_display": "02",
           "name": "Thiết bị mẫu 062",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-062, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "b35c6f0f-b6f0-593a-848c-172114067ed1",
           "section": 1,
           "stt": 3,
+          "stt_display": "03",
           "name": "Thiết bị mẫu 063",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-063, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "d7785e5c-307d-52e6-ba6b-ef6c7022ac3d",
           "section": 1,
           "stt": 4,
+          "stt_display": "04",
           "name": "Thiết bị mẫu 064",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-064, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "41d5b643-cc53-5885-830b-81e9d384daac",
           "section": 1,
           "stt": 5,
+          "stt_display": "05",
           "name": "Thiết bị mẫu 065",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-065, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "5947347c-4452-5129-8356-ab543c17e7d8",
           "section": 1,
           "stt": 6,
+          "stt_display": "06",
           "name": "Thiết bị mẫu 066",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-066, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "ea9e3a36-9a42-5971-8ea3-2224fbf38083",
           "section": 1,
           "stt": 7,
+          "stt_display": "07",
           "name": "Thiết bị mẫu 067",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-067, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "ae8fbf0e-8b51-52e0-b39a-8ef3b03cc404",
           "section": 1,
           "stt": 8,
+          "stt_display": "08",
           "name": "Thiết bị mẫu 068",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-068, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "bb426976-93bf-5a03-a264-cd496020e405",
           "section": 1,
           "stt": 9,
+          "stt_display": "09",
           "name": "Thiết bị mẫu 069",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-069, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "c29e0cd2-4f0c-535d-b549-3637de059e6a",
           "section": 1,
           "stt": 10,
+          "stt_display": "10",
           "name": "Thiết bị mẫu 070",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-070, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "1724d094-c1ca-5a8d-bde8-46e98c7e6388",
           "section": 1,
           "stt": 11,
+          "stt_display": "11",
           "name": "Thiết bị mẫu 071",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-071, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "d2ee2deb-bb4a-5b7f-8590-e00ff49bc36b",
           "section": 1,
           "stt": 12,
+          "stt_display": "12",
           "name": "Thiết bị mẫu 072",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-072, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "fc828b27-cf70-5f38-8896-e0a95acc85a0",
           "section": 1,
           "stt": 13,
+          "stt_display": "13",
           "name": "Thiết bị mẫu 073",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-073, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "e7355b0b-f6d6-505c-855b-d2592cb66262",
           "section": 1,
           "stt": 14,
+          "stt_display": "14",
           "name": "Thiết bị mẫu 074",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-074, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "fcb685d6-1232-5055-9c3b-fda170ccaa21",
           "section": 1,
           "stt": 15,
+          "stt_display": "15",
           "name": "Thiết bị mẫu 075",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-075, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "48eb3195-c8bf-5e71-8a95-1047db553f24",
           "section": 1,
           "stt": 16,
+          "stt_display": "16",
           "name": "Thiết bị mẫu 076",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-076, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "871d542a-3659-52a3-913b-d03b1a2578e7",
           "section": 1,
           "stt": 17,
+          "stt_display": "17",
           "name": "Thiết bị mẫu 077",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-077, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "a49d919d-112e-5e6c-b6eb-a85d80a07a78",
           "section": 1,
           "stt": 18,
+          "stt_display": "18",
           "name": "Thiết bị mẫu 078",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-078, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "d3f5b0f9-0455-5eda-ae57-19d9f8515b30",
           "section": 1,
           "stt": 19,
+          "stt_display": "19",
           "name": "Thiết bị mẫu 079",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-079, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "14627e5d-44a6-58d8-a91c-3c01148bd16f",
           "section": 1,
           "stt": 20,
+          "stt_display": "20",
           "name": "Thiết bị mẫu 080",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-080, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "d0a3d82e-12d6-502c-b700-af0e738bbc30",
           "section": 1,
           "stt": 21,
+          "stt_display": "21",
           "name": "Thiết bị mẫu 081",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-081, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "e8915165-5d25-5125-b311-b3782ee78f18",
           "section": 1,
           "stt": 22,
+          "stt_display": "22",
           "name": "Thiết bị mẫu 082",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-082, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "31f11c13-6ba8-5615-8805-6bc441847871",
           "section": 1,
           "stt": 23,
+          "stt_display": "23",
           "name": "Thiết bị mẫu 083",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-083, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "bfb2561e-3453-5eaf-aec2-30f842f21f04",
           "section": 1,
           "stt": 24,
+          "stt_display": "24",
           "name": "Thiết bị mẫu 084",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-084, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "32c82967-0f86-5ee4-8d54-1e77db2220f1",
           "section": 1,
           "stt": 25,
+          "stt_display": "25",
           "name": "Thiết bị mẫu 085",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-085, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "dde77ab5-c3f6-529d-a2d7-091a6a01f60b",
           "section": 1,
           "stt": 26,
+          "stt_display": "26",
           "name": "Thiết bị mẫu 086",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-086, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "973b6bd9-f54f-59b1-ae2f-1948aeb3841b",
           "section": 1,
           "stt": 27,
+          "stt_display": "27",
           "name": "Thiết bị mẫu 087",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-087, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "0fa7b2e9-fd3b-5bc0-a02a-f3a4121b8249",
           "section": 1,
           "stt": 28,
+          "stt_display": "28",
           "name": "Thiết bị mẫu 088",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-088, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "44127ad3-1863-5331-8810-e2261eeea889",
           "section": 1,
           "stt": 29,
+          "stt_display": "29",
           "name": "Thiết bị mẫu 089",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-089, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "e2eb4ff9-ddb6-54e6-94e5-822a453777be",
           "section": 1,
           "stt": 30,
+          "stt_display": "30",
           "name": "Thiết bị mẫu 090",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-090, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "71e74a09-b692-56f2-b06d-2330bf627bda",
           "section": 1,
           "stt": 31,
+          "stt_display": "31",
           "name": "Thiết bị mẫu 091",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-091, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "ceafd5af-1a05-5e32-a999-4a8f3596138a",
           "section": 1,
           "stt": 32,
+          "stt_display": "32",
           "name": "Thiết bị mẫu 092",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-092, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "4d052fb6-c3da-544b-8c31-efb3e2c75c55",
           "section": 1,
           "stt": 33,
+          "stt_display": "33",
           "name": "Thiết bị mẫu 093",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-093, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "9bc9e340-337a-5ae0-b8e4-7468c9239bdc",
           "section": 1,
           "stt": 34,
+          "stt_display": "34",
           "name": "Thiết bị mẫu 094",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-094, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "7a99440d-3803-5de4-ae79-4e47ac9e83b1",
           "section": 1,
           "stt": 35,
+          "stt_display": "35",
           "name": "Thiết bị mẫu 095",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-095, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "d04f99a5-aa7d-5689-b232-711828a5fcbf",
           "section": 1,
           "stt": 36,
+          "stt_display": "36",
           "name": "Thiết bị mẫu 096",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-096, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "4ee31066-43f6-5894-91b6-3d4e2fe7ad14",
           "section": 1,
           "stt": 37,
+          "stt_display": "37",
           "name": "Thiết bị mẫu 097",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-097, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "67079b03-249b-5734-8eab-127c1ac8f87a",
           "section": 1,
           "stt": 38,
+          "stt_display": "38",
           "name": "Thiết bị mẫu 098",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-098, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "f07efdc7-7dc1-5227-869c-d5087d78d233",
           "section": 1,
           "stt": 39,
+          "stt_display": "39",
           "name": "Thiết bị mẫu 099",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-099, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "3ff05d06-3085-5fb1-bcc9-cb3f16e96971",
           "section": 1,
           "stt": 40,
+          "stt_display": "40",
           "name": "Thiết bị mẫu 100",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-100, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "57b819c9-b945-52c4-a293-0976a4b1d35c",
           "section": 1,
           "stt": 41,
+          "stt_display": "41",
           "name": "Thiết bị mẫu 101",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-101, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "5744a2e0-82c7-59c1-8447-c39de65e1544",
           "section": 1,
           "stt": 42,
+          "stt_display": "42",
           "name": "Thiết bị mẫu 102",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-102, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "52b5b53e-b577-517e-993d-6e950a25f408",
           "section": 1,
           "stt": 43,
+          "stt_display": "43",
           "name": "Thiết bị mẫu 103",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-103, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "f7c32218-79b3-5c1d-a93a-83ab7f6b319b",
           "section": 1,
           "stt": 44,
+          "stt_display": "44",
           "name": "Thiết bị mẫu 104",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-104, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "44acc1a7-775b-5d98-b0ed-00dd586da839",
           "section": 1,
           "stt": 45,
+          "stt_display": "45",
           "name": "Thiết bị mẫu 105",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-105, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "8c226465-098c-5cd9-bcfb-681b876df73b",
           "section": 1,
           "stt": 46,
+          "stt_display": "46",
           "name": "Thiết bị mẫu 106",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-106, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "fdc5515b-6714-5201-9aca-90e6a5a3972d",
           "section": 1,
           "stt": 47,
+          "stt_display": "47",
           "name": "Thiết bị mẫu 107",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-107, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "7a09c87b-341b-5a5c-9b1d-7600be125b6d",
           "section": 1,
           "stt": 48,
+          "stt_display": "48",
           "name": "Thiết bị mẫu 108",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-108, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "6a9d3742-594a-524c-bf9a-1e64e6c734bd",
           "section": 1,
           "stt": 49,
+          "stt_display": "49",
           "name": "Thiết bị mẫu 109",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-109, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "43c972af-1a2a-5cba-b56e-248ca2f89e0c",
           "section": 1,
           "stt": 50,
+          "stt_display": "50",
           "name": "Thiết bị mẫu 110",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-110, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "2626f219-09ee-5443-ace5-ff33336322a1",
           "section": 1,
           "stt": 51,
+          "stt_display": "51",
           "name": "Thiết bị mẫu 111",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-111, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "80e28bab-0110-55db-b7ec-ea8583f69563",
           "section": 1,
           "stt": 52,
+          "stt_display": "52",
           "name": "Thiết bị mẫu 112",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-112, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "06a25ce2-d11c-53e8-8d0d-512c8ab52e96",
           "section": 1,
           "stt": 53,
+          "stt_display": "53",
           "name": "Thiết bị mẫu 113",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-113, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "6ae4357a-d152-5013-9ae3-cc5f9f5a3b0a",
           "section": 1,
           "stt": 54,
+          "stt_display": "54",
           "name": "Thiết bị mẫu 114",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-114, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "adf6643d-e320-5f58-81c3-f6e17cdf0ba8",
           "section": 1,
           "stt": 55,
+          "stt_display": "55",
           "name": "Thiết bị mẫu 115",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-115, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "465ca0b4-9dc2-5edb-9a70-282e59a99de4",
           "section": 1,
           "stt": 56,
+          "stt_display": "56",
           "name": "Thiết bị mẫu 116",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-116, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "e271bbb0-d311-5a00-9e65-0796147e4d7a",
           "section": 1,
           "stt": 57,
+          "stt_display": "57",
           "name": "Thiết bị mẫu 117",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-117, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "8883254b-1ac1-5f36-9d56-57e7af20a2f6",
           "section": 1,
           "stt": 58,
+          "stt_display": "58",
           "name": "Thiết bị mẫu 118",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-118, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "95a7aaa5-7951-5102-af39-c5fc05001516",
           "section": 1,
           "stt": 59,
+          "stt_display": "59",
           "name": "Thiết bị mẫu 119",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-119, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "39ecdad4-2a29-5efe-bae5-d7a5455eb06f",
           "section": 1,
           "stt": 60,
+          "stt_display": "60",
           "name": "Thiết bị mẫu 120",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-120, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "9163f39a-df60-51e6-9076-b3a927b92668",
           "section": 1,
           "stt": 61,
+          "stt_display": "61",
           "name": "Thiết bị mẫu 121",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-121, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "20926ad8-4d99-5615-9502-197cdc7477ae",
           "section": 1,
           "stt": 62,
+          "stt_display": "62",
           "name": "Thiết bị mẫu 122",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-122, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "82033c9b-4a80-55a0-a2ee-b6fc72e28a33",
           "section": 1,
           "stt": 63,
+          "stt_display": "63",
           "name": "Thiết bị mẫu 123",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-123, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "dda71013-53db-53d4-9ef1-52075bfe8b87",
           "section": 1,
           "stt": 64,
+          "stt_display": "64",
           "name": "Thiết bị mẫu 124",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-124, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "111f3c38-6ff6-556b-9faa-1f0092481659",
           "section": 1,
           "stt": 65,
+          "stt_display": "65",
           "name": "Thiết bị mẫu 125",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-125, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "d08527f7-e089-530c-8038-a24b8d4af01f",
           "section": 1,
           "stt": 66,
+          "stt_display": "66",
           "name": "Thiết bị mẫu 126",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-126, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "057266c4-92df-5a38-b648-b885e03231d9",
           "section": 1,
           "stt": 67,
+          "stt_display": "67",
           "name": "Thiết bị mẫu 127",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-127, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "db315fe7-c05f-5d61-b689-f6a504be12c1",
           "section": 1,
           "stt": 68,
+          "stt_display": "68",
           "name": "Thiết bị mẫu 128",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-128, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "ada67e51-6e04-5540-bbdb-0587e066ac91",
           "section": 1,
           "stt": 69,
+          "stt_display": "69",
           "name": "Thiết bị mẫu 129",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-129, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "47a3b526-5722-5c6e-a922-b6f44bf6a0fa",
           "section": 1,
           "stt": 70,
+          "stt_display": "70",
           "name": "Thiết bị mẫu 130",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-130, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "7ea6e3e3-199d-5e63-a75a-50651bb69480",
           "section": 1,
           "stt": 71,
+          "stt_display": "71",
           "name": "Thiết bị mẫu 131",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-131, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "ae1ccfd6-94f6-5bd0-b578-34491992cd87",
           "section": 1,
           "stt": 72,
+          "stt_display": "72",
           "name": "Thiết bị mẫu 132",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-132, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "b8d98298-8f8a-5ded-b26f-f2624ffa5a56",
           "section": 1,
           "stt": 73,
+          "stt_display": "73",
           "name": "Thiết bị mẫu 133",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-133, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "68821356-792c-583c-8802-c2fa30505122",
           "section": 1,
           "stt": 74,
+          "stt_display": "74",
           "name": "Thiết bị mẫu 134",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-134, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "755160cd-702c-58a3-b5c3-1c224203b315",
           "section": 1,
           "stt": 75,
+          "stt_display": "75",
           "name": "Thiết bị mẫu 135",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-135, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "66c3ee8f-8115-549c-ab6a-b135e88cd9f1",
           "section": 1,
           "stt": 76,
+          "stt_display": "76",
           "name": "Thiết bị mẫu 136",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-136, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "ef20b43e-e771-5c64-a0f8-a3f74fd0fbc6",
           "section": 1,
           "stt": 77,
+          "stt_display": "77",
           "name": "Thiết bị mẫu 137",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-137, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "ca027dd1-bf3a-5f70-8ec4-78cf34d376c2",
           "section": 1,
           "stt": 78,
+          "stt_display": "78",
           "name": "Thiết bị mẫu 138",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-138, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "25de8e95-09d1-5590-add9-7a040b30b436",
           "section": 1,
           "stt": 79,
+          "stt_display": "79",
           "name": "Thiết bị mẫu 139",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-139, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "1c79b7a2-f109-5c5e-b070-7a26a4da4505",
           "section": 1,
           "stt": 80,
+          "stt_display": "80",
           "name": "Thiết bị mẫu 140",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-140, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "74b62842-f048-5b56-ab16-b7f5bf7baa18",
           "section": 1,
           "stt": 81,
+          "stt_display": "81",
           "name": "Thiết bị mẫu 141",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-141, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "a15474bf-07a8-5609-8ef7-d14d4c5108e4",
           "section": 1,
           "stt": 82,
+          "stt_display": "82",
           "name": "Thiết bị mẫu 142",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-142, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "1ecbf94f-29c3-5513-9822-cac153b0340b",
           "section": 1,
           "stt": 83,
+          "stt_display": "83",
           "name": "Thiết bị mẫu 143",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-143, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "8019cad3-5943-564e-8470-eefe80a0a585",
           "section": 1,
           "stt": 84,
+          "stt_display": "84",
           "name": "Thiết bị mẫu 144",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-144, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "2f41e6b8-0e7f-523c-94ce-cdf737ccede8",
           "section": 1,
           "stt": 85,
+          "stt_display": "85",
           "name": "Thiết bị mẫu 145",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-145, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "4a8eb3f1-4e7e-5c6c-99c6-461bb1da96c9",
           "section": 1,
           "stt": 86,
+          "stt_display": "86",
           "name": "Thiết bị mẫu 146",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-146, công suất 2 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         },
         {
           "line_id": "2c34d74c-df99-5446-944e-3dee4c8e7969",
           "section": 1,
           "stt": 87,
+          "stt_display": "87",
           "name": "Thiết bị mẫu 147",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-147, công suất 3 kW",
           "unit": "Bộ",
-          "quantity": "2.5"
+          "quantity": "2.5",
+          "quantity_display": "2,5"
         },
         {
           "line_id": "ef2f237f-9484-580b-a2d9-14eae9bdef87",
           "section": 1,
           "stt": 88,
+          "stt_display": "88",
           "name": "Thiết bị mẫu 148",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-148, công suất 4 kW",
           "unit": "Bộ",
-          "quantity": "19.125"
+          "quantity": "19.125",
+          "quantity_display": "19,125"
         },
         {
           "line_id": "169b6cd6-6540-5ae7-b738-d192c5be63f6",
           "section": 1,
           "stt": 89,
+          "stt_display": "89",
           "name": "Thiết bị mẫu 149",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-149, công suất 5 kW",
           "unit": "Bộ",
-          "quantity": "3604.32"
+          "quantity": "3604.32",
+          "quantity_display": "3.604,32"
         },
         {
           "line_id": "803ae693-8a2e-5d64-a3bf-aa4602524553",
           "section": 1,
           "stt": 90,
+          "stt_display": "90",
           "name": "Thiết bị mẫu 150",
           "spec": "Mô tả kỹ thuật synthetic\nModel S-150, công suất 1 kW",
           "unit": "Bộ",
-          "quantity": "0.01"
+          "quantity": "0.01",
+          "quantity_display": "0,01"
         }
       ],
       "slots": [

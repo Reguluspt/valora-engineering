@@ -981,6 +981,12 @@ def test_doc_q_replay_rejects_changed_request_or_tampered_receipt(
 
 V3_FIXTURES = FIXTURE_PATH.parent
 V3_MANIFEST = V3_FIXTURES / "rt-c-three-company-synthetic-manifest.json"
+V3_EXPECTED_QUANTITY_DISPLAY = {
+    "3604.32": "3.604,32",
+    "0.01": "0,01",
+    "2.5": "2,5",
+    "19.125": "19,125",
+}
 
 
 @pytest.mark.parametrize("token", ["1e3", "1,25", "1.0000000000000000001", 0.5, "NaN", "Infinity", "0",
@@ -1005,42 +1011,93 @@ def test_v3_exact_products_and_total():
 
 @pytest.mark.parametrize("case_id", ["anon-3", "anon-150"])
 def test_v3_six_documents_and_exact_values(case_id):
-    import json
     from docx import Document
 
     raw = V3_MANIFEST.read_bytes()
-    case = next(item for item in json.loads(raw)["cases"] if item["case_id"] == case_id)
+    manifest = json.loads(raw)
+    case = next(item for item in manifest["cases"] if item["case_id"] == case_id)
+    companies = {company["supplier_id"]: company for company in manifest["companies"]}
+    lines_by_id = {line["line_id"]: line for line in case["lines"]}
+    for line in case["lines"]:
+        assert type(line["stt"]) is int
+        assert line["stt_display"] == f"{line['stt']:02d}"
+        assert line["quantity_display"] == V3_EXPECTED_QUANTITY_DISPLAY[line["quantity"]]
+    if case_id == "anon-3":
+        assert [
+            (line["stt"], line["stt_display"], line["quantity"], line["quantity_display"])
+            for line in case["lines"]
+        ] == [
+            (1, "01", "3604.32", "3.604,32"),
+            (2, "02", "0.01", "0,01"),
+            (1, "01", "2.5", "2,5"),
+        ]
+    # Display formatting must come from canonical line values, not fixture expectations.
+    source_lines = [
+        {key: value for key, value in line.items() if key not in {"stt_display", "quantity_display"}}
+        for line in case["lines"]
+    ]
     for slot in case["slots"]:
-        source = docq.SyntheticSource(raw, case_id, UUID(slot["slot_id"]))
-        _, _, company = source.selection()
+        company = companies[slot["supplier_id"]]
+        slot_lines_by_id = {line["line_id"]: line for line in slot["lines"]}
         for kind in ("proposal", "actual"):
             prices = {line["line_id"]: line[kind + "_unit_vnd"] for line in slot["lines"]}
-            quote = docq.decimal_quote(case["lines"], prices)
+            quote = docq.decimal_quote(source_lines, prices)
             assert quote["total_vnd"] == slot["totals"][kind + "_exact"]
             assert quote["total_display"] == slot["totals"][kind + "_display"]
             for row, expected in zip(quote["lines"], slot["lines"], strict=True):
                 for field in ("unit_vnd", "amount_vnd", "unit_display", "amount_display"):
                     assert row[field] == expected[kind + "_" + field]
             if kind == "actual":
+                for row in quote["lines"]:
+                    manifest_line = lines_by_id[row["line_id"]]
+                    assert row["line_id"] == manifest_line["line_id"]
+                    assert type(row["stt"]) is int and row["stt"] == manifest_line["stt"]
+                    assert row["quantity"] == manifest_line["quantity"]
+                    assert row["stt_display"] == manifest_line["stt_display"]
+                    assert row["quantity_display"] == manifest_line["quantity_display"]
                 continue
             template = (V3_FIXTURES / company["template_file"]).read_bytes()
             quote.update(mapping=company, terms=slot["terms"])
             document = Document(io.BytesIO(docq.render_synthetic_docx(template, quote)))
             table = document.tables[company["table_index"]]
-            assert table.rows[-1].cells[-1].text == quote["total_display"]
+            assert table.rows[-1].cells[-1].text == slot["totals"]["proposal_display"]
             assert len(table.rows) == len(case["lines"]) + 4
             for index, row in enumerate(quote["lines"]):
+                manifest_line = lines_by_id[row["line_id"]]
+                slot_line = slot_lines_by_id[row["line_id"]]
                 values = [cell.text for cell in table.rows[index + 2 + row["section"]].cells]
-                numbers = [row[key] for key in ("unit", "quantity_display", "unit_display", "amount_display")]
-                expected = [str(row["stt"]), row["name"], row["spec"], *numbers]
+                numbers = [
+                    manifest_line["unit"],
+                    manifest_line["quantity_display"],
+                    slot_line["proposal_unit_display"],
+                    slot_line["proposal_amount_display"],
+                ]
+                expected = [manifest_line["stt_display"], manifest_line["name"], manifest_line["spec"], *numbers]
                 if company["issuer_key"] == "ANON-02":
-                    expected = [str(row["stt"]), row["name"] + "\n" + row["spec"], *numbers]
+                    expected = [manifest_line["stt_display"], manifest_line["name"] + "\n" + manifest_line["spec"], *numbers]
                 if company["issuer_key"] == "ANON-03":
-                    expected = [str(row["stt"]), row["name"], *numbers, row["spec"]]
+                    expected = [manifest_line["stt_display"], manifest_line["name"], *numbers, manifest_line["spec"]]
                 assert values == expected
+                assert row["line_id"] == manifest_line["line_id"]
+                assert type(row["stt"]) is int and row["stt"] == manifest_line["stt"]
+                assert row["quantity"] == manifest_line["quantity"]
+                assert row["stt_display"] == manifest_line["stt_display"]
+                assert row["quantity_display"] == manifest_line["quantity_display"]
             body = document.element.body.xml
             assert "{{" not in body and all(value in body for value in slot["terms"].values())
             with pytest.raises(HTTPException):
                 docq.render_synthetic_docx(template, {**quote, "terms": {"TAX": "unknown"}})
-    with pytest.raises(HTTPException):
-        docq.SyntheticSource(raw + b" ", case_id, UUID(slot["slot_id"])).selection()
+    assert hashlib.sha256(raw).hexdigest() == docq.DOCQ_V3_SOURCE
+    for slot in case["slots"]:
+        case_selected, slot_selected, company_selected = docq.SyntheticSource(
+            raw, case_id, UUID(slot["slot_id"])
+        ).selection()
+        assert case_selected["case_id"] == case_id
+        assert slot_selected["slot_id"] == slot["slot_id"]
+        assert company_selected["supplier_id"] == slot["supplier_id"]
+    with pytest.raises(HTTPException) as denied:
+        docq.SyntheticSource(
+            raw + b" ", case_id, UUID(case["slots"][0]["slot_id"])
+        ).selection()
+    assert denied.value.status_code == 409
+    assert denied.value.detail == {"error_code": "docq_source_changed"}

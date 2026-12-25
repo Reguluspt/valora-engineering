@@ -53,7 +53,7 @@ from app.modules.project_master_data.nccq_proposal_schemas import ClosedModel, Q
 DOCQ_CANDIDATE_CONTRACT = "doc-q-quote-candidate-v1"
 DOCQ_V3 = "doc-q-quote-candidate-v3"
 DOCQ_V3_RECEIPT = "docq-quote-candidate-receipt-v3"
-DOCQ_V3_SOURCE = "149e9ae7959734577aee38f0bd637b015df46256423cf8e8f804b50b1a8596d2"
+DOCQ_V3_SOURCE = "312c104f35121abb8d41d34d2deee309045607df73f60af0bc18fb0742367331"
 DOCQ_RECEIPT_SCHEMA = "docq-quote-candidate-receipt-v1"
 DOCQ_RECEIPT_EVENT = "DOCQ_QUOTE_CANDIDATE_RECORDED"
 DOCQ_DOCUMENT_TYPE = "supplier_quote_candidate"
@@ -267,6 +267,17 @@ def display_vnd(value):
     return _format_vnd(int(value.to_integral_value(rounding=ROUND_HALF_UP)))
 
 
+def display_stt(value):
+    return f"{value:02d}"
+
+
+def display_quantity(value):
+    text = canonical_decimal(value)
+    integer, dot, fraction = text.partition(".")
+    grouped = f"{int(integer):,}".replace(",", ".")
+    return f"{grouped},{fraction}" if dot else grouped
+
+
 def decimal_quote(lines, prices):
     """Keep exact products and total separate from their printed representations."""
     _require(1 <= len(lines) <= 150 and len(prices) == len(lines)
@@ -281,9 +292,12 @@ def decimal_quote(lines, prices):
             quantity = positive_decimal(line["quantity"])
             amount = price * quantity
             total += amount
-            rows.append({**line, "unit_vnd": canonical_decimal(price), "amount_vnd": canonical_decimal(amount),
-                         "quantity_display": line["quantity"].replace(".", ","), "unit_display": display_vnd(price),
-                         "amount_display": display_vnd(amount)})
+            row = {**line, "unit_vnd": canonical_decimal(price), "amount_vnd": canonical_decimal(amount),
+                   "quantity_display": display_quantity(quantity), "unit_display": display_vnd(price),
+                   "amount_display": display_vnd(amount)}
+            if "stt" in line:
+                row["stt_display"] = display_stt(line["stt"])
+            rows.append(row)
     return {"lines": rows, "total_vnd": canonical_decimal(total), "total_display": display_vnd(total)}
 
 
@@ -570,7 +584,7 @@ def render_synthetic_docx(template_bytes, quote):
             if line["section"] != section:
                 continue
             clone = copy.deepcopy(prototype)
-            values = {"STT": str(line["stt"]), "NAME": line["name"], "SPEC": line["spec"],
+            values = {"STT": line["stt_display"], "NAME": line["name"], "SPEC": line["spec"],
                       "UNIT": line["unit"], "QTY": line["quantity_display"], "PRICE": line["unit_display"],
                       "AMOUNT": line["amount_display"]}
             _replace_in_text_elements(_all_text_elements(clone), values)
