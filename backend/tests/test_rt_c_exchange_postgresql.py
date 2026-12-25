@@ -73,8 +73,9 @@ def rt_c_binding(line_count):
                 for binding in bindings.values()}) == 1
     for size, binding in bindings.items():
         assert binding["database"] == f"valora_rt_c_synthetic_{size}" and binding["line_count"] == int(size)
-        assert binding["address"] == "127.0.0.1" and binding["system"].isdecimal()
+        assert binding["address"] and binding["system"].isdecimal()
         if local:
+            assert binding["address"] == "127.0.0.1"
             assert 1024 < binding["port"] <= 65535
         else:
             assert binding["port"] == 5432

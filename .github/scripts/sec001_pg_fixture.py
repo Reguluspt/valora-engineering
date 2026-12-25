@@ -445,7 +445,10 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
                    current_setting('fsync'), host(inet_server_addr()), inet_server_port(), pg_postmaster_start_time()::text
             FROM pg_control_system()
         """).fetchone()
-        if (observed, major, fsync, address, observed_port) != (system, 16, "on", "127.0.0.1", port):
+        # The client connects through 127.0.0.1. Hosted PostgreSQL sees the
+        # container-side address, which each test connection verifies separately.
+        if ((observed, major, fsync, observed_port) != (system, 16, "on", port)
+                or not address or (not hosted and address != "127.0.0.1")):
             raise RuntimeError("Loopback is not the verified regression PostgreSQL16 service")
         for size in RT_C_CASES:
             database_name = f"valora_rt_c_synthetic_{size}"

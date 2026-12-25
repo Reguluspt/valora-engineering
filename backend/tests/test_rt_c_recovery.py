@@ -116,7 +116,7 @@ def test_rt_c_size_binding_rejects_mixed_or_reused_database(monkeypatch, local):
     bindings = {
         str(size): {
             "database": f"valora_rt_c_synthetic_{size}", "line_count": size,
-            "oid": 16000 + size, "system": system, "address": "127.0.0.1",
+            "oid": 16000 + size, "system": system, "address": "127.0.0.1" if local else "172.18.0.2",
             "port": 55432 if local else 5432, "started": "2026-01-01 00:00:00+00",
             "marker": f"VALORA-252-RT-C-THREE-SLOTS/SYNTHETIC-ONLY/{system}/{size}",
         }
