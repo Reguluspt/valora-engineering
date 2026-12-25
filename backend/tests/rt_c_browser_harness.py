@@ -78,8 +78,9 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
     @api.post("/commands")
     def submit(request: Request, command: Command):
         nonlocal lost_response
+        returned = retained.get("original") if isinstance(command, (exchange.AdmitActual, exchange.ConfirmActual)) else None
         result = exchange.run_synthetic_exchange(open_app, request, pilot, command,
-                                                 retained_return=retained.get("original"), **suppliers)
+                                                 retained_return=returned, **suppliers)
         if command.action == "ConfirmActual" and not lost_response:
             lost_response = True
             raise HTTPException(503, detail={"error_code": "synthetic_response_lost_after_commit"})

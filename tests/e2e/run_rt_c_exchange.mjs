@@ -65,6 +65,11 @@ try {
   const sent = await call("/commands", send);
   assert.equal(sent.next_action, "AdmitActual");
   const returned = await call(`/fixture-return/${send.command_id}`, {});
+  const awaitingAdmission = await call("/exchange");
+  assert.equal(awaitingAdmission.next_action, "AdmitActual");
+  assert.equal(awaitingAdmission.actual_coverage, 0);
+  assert.deepEqual(await call("/commands", acceptance), { ...accepted, replayed: true });
+  assert.deepEqual(await call("/commands", send), { ...sent, replayed: true });
   const admission = command("AdmitActual", { sent_receipt_id: sent.receipt_id, returned });
   const admitted = await call("/commands", admission);
   assert.equal(admitted.next_action, "ConfirmActual");
@@ -91,6 +96,8 @@ try {
   assert.deepEqual(await call(`/receipts/${confirm.command_id}`), committed);
   const denied = await call("/commands", confirm, { status: 409 });
   assert.equal(denied.detail.error_code, "rt_c_current_revision_required");
+  assert.deepEqual(await call("/commands", acceptance), { ...accepted, replayed: true });
+  assert.deepEqual(await call("/commands", send), { ...sent, replayed: true });
 
   const withdrawal = { command_id: randomUUID(), confirmed_receipt_id: committed.receipt_id, acknowledged: true };
   await call("/withdraw", withdrawal, { status: 403, csrf: false });
@@ -109,6 +116,7 @@ try {
     withdrawn_receipt: withdrawn.receipt_id, withdrawn_receipt_sha256: withdrawn.receipt_sha256,
     original_return_revision: returned.revision_id, original_return_sha256: returned.sha256,
     replacement_return_revision: replacement.revision_id, replacement_return_sha256: replacement.sha256,
+    next_action_with_pending_return: awaitingAdmission.next_action, early_replays_without_return: true,
     unknown_outcome_recovered: true, stale_retry_denied: true, csrf_denied: true, signed_in_required: true,
   }));
 } finally {

@@ -16,12 +16,14 @@ from app.modules.document_workspace.models import (
     DocumentRecord, DocumentRevision, DocumentRevisionCurrentHead, StorageObjectBinding,
 )
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest
+from app.modules.project_master_data.application.case_cutover_authority import authorize, read_project
 from app.modules.project_master_data.application.doc_q_commands import (
     DOCQ_CANDIDATE_CONTRACT, DOCQ_CONTAINER_NAME, DOCQ_DOCUMENT_TYPE,
     DOCQ_STORAGE_PROFILE_ID, QuoteCandidateCommand, _replay_existing_candidate,
 )
 from app.modules.project_master_data.application.nccq_commands import quote_data_snapshot
 from app.modules.project_master_data.application.nccq_history_authority import require
+from app.modules.project_master_data.application.nccq_history_transactions import PROJECT_EDIT, fresh_session
 from app.modules.project_master_data.application.nccq_transactions import proposal_owner
 from app.modules.project_master_data.application.price_work_authority import unavailable
 from app.modules.project_master_data.application.supplier_quote_source import run_storage
@@ -122,12 +124,15 @@ class ExchangeReceipt(ClosedModel):
     next_action: NextAction
     actual_coverage: int
     replayed: bool
+    coverage_basis: Literal["ORIGINAL_OUTCOME"] = "ORIGINAL_OUTCOME"
 
 
 def _read_revision(db, pilot, ref, store, *, document_type, profile, container, max_bytes, locked=True):
     scope = dict(organization_id=pilot.organization_id, project_id=pilot.project_id, document_id=ref.document_id)
     document = db.get(DocumentRecord, ref.document_id, populate_existing=True)
-    require(document is not None and document.document_type == document_type, "rt_c_document_type")
+    require(document is not None and document.document_type == document_type
+            and (document.organization_id, document.project_id) == (pilot.organization_id, pilot.project_id),
+            "rt_c_document_type")
     head_query = db.query(DocumentRevisionCurrentHead).filter_by(**scope).populate_existing()
     head = (head_query.with_for_update(read=True, nowait=True) if locked else head_query).one_or_none()
     revision = db.query(DocumentRevision).filter_by(**scope, id=ref.revision_id).populate_existing().one_or_none()
@@ -258,6 +263,42 @@ def _journal(db, pilot):
     return chain
 
 
+def pending_document_ids(db, pilot):
+    """Recognize one retained return during RecordSent → AdmitActual without admitting it."""
+    documents = dict(db.execute(select(DocumentRecord.id, DocumentRecord.document_type).where(
+        DocumentRecord.organization_id == pilot.organization_id, DocumentRecord.project_id == pilot.project_id,
+    ).order_by(DocumentRecord.id).limit(3)).all())
+    require(documents.pop(pilot.candidate.document_id, None) == DOCQ_DOCUMENT_TYPE
+            and len(documents) <= 1 and all(kind == RETURN_TYPE for kind in documents.values()),
+            "rt_c_document_scope_changed")
+    return tuple(sorted((pilot.candidate.document_id, *documents)))
+
+
+def _early_replay(session_factory, request, pilot, action, command_id, request_sha):
+    """The committed send/accept receipt has no dependency on a later return."""
+    with session_factory() as db, db.begin(), db.no_autoflush:
+        connection = db.connection()
+        require(db.get_bind().dialect.name == "postgresql", "nccq_postgresql_required")
+        connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        actor = authorize(db, request, pilot.project_id, workbench_id=pilot.workbench_session_id,
+                          required=PROJECT_EDIT | {PERMISSIONS[action]}, mutation=True)
+        if (actor.organization_id, actor.actor_user_id) != (pilot.organization_id, pilot.actor_user_id):
+            unavailable("rt_c_actor_forbidden", 403)
+        read_project(db, pilot.organization_id, pilot.project_id)
+        fresh_session(db, request, actor)
+        return _replay(_journal(db, pilot), action, command_id, request_sha)
+
+
+def _replay(chain, action, command_id, request_sha):
+    index = STEPS.index(action)
+    if index >= len(chain):
+        return None
+    receipt = chain[index]
+    require(receipt["command_id"] == str(command_id) and receipt["request_sha256"] == request_sha,
+            "rt_c_command_conflict")
+    return receipt
+
+
 def _read_return(db, pilot, ref, store, sent, expected_units, *, locked=True):
     content, custody = _read_revision(
         db, pilot, ref, store, document_type=RETURN_TYPE,
@@ -282,10 +323,16 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
                            *, source_storage, candidate_store, return_store=None, retained_return=None) -> ExchangeReceipt:
     """One transactional transition. This seam is called only by the isolated synthetic consumer."""
     action = command.action
+    index = STEPS.index(action)
     require(command.token.session_id == pilot.workbench_session_id and candidate_store.provider_kind in {"fake", "local"},
             "rt_c_synthetic_scope")
+    request_sha = canonical_digest(command.model_dump(mode="json"))
+    if index < 2:
+        receipt = _early_replay(session_factory, request, pilot, action, command.command_id, request_sha)
+        if receipt is not None:
+            return _result(receipt, replayed=True)
     document_ids = (pilot.candidate.document_id,)
-    if retained_return is not None:
+    if index >= 2 and retained_return is not None:
         require(return_store is not None and return_store.provider_kind in {"fake", "local"}
                 and retained_return.document_id != pilot.candidate.document_id, "rt_c_synthetic_scope")
         document_ids = tuple(sorted((*document_ids, retained_return.document_id)))
@@ -307,16 +354,8 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
                 basis = {key: value for key, value in basis.items()
                          if key not in {"actual_dependencies", "line_count", "work_confirmation_id", "recipient"}}
             require(basis == stored_basis, "rt_c_candidate_basis_changed")
-        index = STEPS.index(action)
-        if index < 2 and retained_return is not None:
-            require(len(chain) >= 3 and chain[2]["returned"].get("revision") == retained_return.model_dump(mode="json")
-                    and chain[2]["returned"] == _read_return(owner.db, pilot, retained_return, return_store, chain[1], units),
-                    "rt_c_return_changed")
-        request_sha = canonical_digest(command.model_dump(mode="json"))
-        if index < len(chain):
-            receipt = chain[index]
-            require(receipt["command_id"] == str(command.command_id) and receipt["request_sha256"] == request_sha,
-                    "rt_c_command_conflict")
+        receipt = _replay(chain, action, command.command_id, request_sha)
+        if receipt is not None:
             if index >= 2:
                 require(retained_return is not None and receipt["returned"].get("revision") == retained_return.model_dump(mode="json")
                         and receipt["returned"] == _read_return(owner.db, pilot, retained_return, return_store, chain[1], units),

@@ -19,7 +19,7 @@ from app.modules.project_master_data.application.nccq_history_transactions impor
 from app.modules.project_master_data.application.nccq_transactions import ProposalLedger, resolve_proposal
 from app.modules.project_master_data.application.price_work_authority import declare_inputs, read_authority, unavailable
 from app.modules.project_master_data.application.rt_c_exchange import (
-    Action, NextAction, RevisionRef, SyntheticPilot, _journal, _next_action, _read_return, _read_revision,
+    Action, NextAction, RevisionRef, SyntheticPilot, _journal, _next_action, _read_return, _read_revision, pending_document_ids,
 )
 from app.modules.project_master_data.application.supplier_group_authority import (
     _line_semantics, group_state, require_admission, supplier_catalog,
@@ -195,6 +195,13 @@ def read_synthetic_exchange(session_factory, request, pilot: SyntheticPilot, *,
                 raise
             return ExchangeView(stage=stage, next_action="REVIEW_CANDIDATE_CUSTODY", can_withdraw=can_withdraw)
         document_ids = (pilot.candidate.document_id,)
+        if stage == "RecordSent":
+            try:
+                document_ids = pending_document_ids(db, pilot)
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+                return ExchangeView(stage=stage, next_action="REVIEW_SLOT")
         if len(chain) >= 3:
             returned = _return_ref(chain[2])
             document_ids = tuple(sorted((*document_ids, returned.document_id)))
