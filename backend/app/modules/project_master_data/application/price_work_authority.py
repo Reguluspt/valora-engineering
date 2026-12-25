@@ -38,7 +38,7 @@ _UNSUPPORTED = (
     SupplierQuoteFact, SupplierQuoteReceipt, SupplierQuoteItem, PriceEvidenceReceipt,
     ProjectPriceEvidenceSource, ProjectPriceEvidenceDecision, ProjectPriceEvidenceConfirmation,
     ProjectPriceEvidenceWithdrawal, NccSelectionRevision, NccSelectionCurrentHead,
-    DocumentRecord, QuotationDocumentImportRequest,
+    QuotationDocumentImportRequest,
 )
 
 
@@ -58,6 +58,7 @@ class CaseInputs:
     issue_ids: tuple[UUID, ...]
     session_ids: tuple[UUID, ...]
     draft_ids: tuple[UUID, ...]
+    document_ids: tuple[UUID, ...]
 
 
 def _ids(db, statement):
@@ -68,7 +69,7 @@ def _scoped(model, organization_id, project_id):
     return and_(model.organization_id == organization_id, model.project_id == project_id)
 
 
-def declare_inputs(db: Session, scope: _SCOPE) -> CaseInputs:
+def declare_inputs(db: Session, scope: _SCOPE, *, document_ids: tuple[UUID, ...] = ()) -> CaseInputs:
     org, project = scope
     if db.scalar(select(Project.id).where(Project.id == project, Project.organization_id == org)) is None:
         unavailable("price_work_project_unavailable", 404)
@@ -87,6 +88,10 @@ def declare_inputs(db: Session, scope: _SCOPE) -> CaseInputs:
     ):
         unavailable("price_work_unsupported_dependency")
     session_ids = tuple(session_id for session_id, _ in sessions)
+    documents = _ids(db, select(DocumentRecord.id).where(_scoped(DocumentRecord, org, project))
+                     .order_by(DocumentRecord.id).limit(len(document_ids) + 1))
+    if documents != document_ids:
+        unavailable("price_work_unsupported_dependency")
     if any(db.scalar(select(select(1).select_from(model).where(_scoped(model, org, project)).exists()))
            for model in _UNSUPPORTED) or db.scalar(select(
                select(1).select_from(WorkbenchSelection).where(WorkbenchSelection.session_id.in_(session_ids)).exists()
@@ -117,7 +122,7 @@ def declare_inputs(db: Session, scope: _SCOPE) -> CaseInputs:
         ).order_by(ProjectAssetImportStagingRow.id)),
         line_ids, references,
         _ids(db, select(ValidationIssue.id).where(_case_issue_scope(project, line_ids)).order_by(ValidationIssue.id)),
-        session_ids, tuple(draft.id for draft in drafts),
+        session_ids, tuple(draft.id for draft in drafts), documents,
     )
 
 
@@ -139,6 +144,7 @@ def lock_inputs(db: Session, inputs: CaseInputs, *, draft_ids: tuple[UUID, ...])
         model = REFERENCE_MODELS[kind]
         lock(model, ids, model.id.is_not(None), shared=True)
     lock(ValidationIssue, inputs.issue_ids, _case_issue_scope(project, inputs.line_ids), shared=True)
+    lock(DocumentRecord, inputs.document_ids, _scoped(DocumentRecord, org, project), shared=True)
     if not set(draft_ids) <= set(inputs.draft_ids):
         unavailable("price_work_draft_target_changed")
     lock(InlineEditDraft, draft_ids, InlineEditDraft.session_id.in_(inputs.session_ids))

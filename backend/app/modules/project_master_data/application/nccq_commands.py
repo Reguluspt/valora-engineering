@@ -226,43 +226,47 @@ def _append(owner, command, values, snapshot_digest, changed):
 def prepare_quote_data_snapshot(session_factory, request, project_id, workbench_session_id, group_id, slot_id, storage):
     with session_factory() as db, db.begin(), db.no_autoflush:
         actor, authority = read_proposal(db, request, project_id, workbench_session_id, storage)
-        prepared = projection(authority)
-        require(prepared["readiness"] == "PREPARATION_READY", "nccq_snapshot_proposal_held")
-        group = next((row for row in prepared["groups"] if row["id"] == str(group_id)), None)
-        require(group is not None, "nccq_snapshot_group_unavailable")
-        slot = next((row for row in group["slots"] if row["id"] == str(slot_id)), None)
-        require(slot is not None, "nccq_snapshot_slot_unavailable")
-        project = authority.price.snapshot.project
-        customer = scoped_one(db, Customer, id=project.customer_id, organization_id=actor.organization_id)
-        supplier = scoped_one(db, Supplier, id=UUID(slot["issuer_id"]), organization_id=actor.organization_id)
-        require(customer is not None and customer.status == "active" and supplier is not None and supplier.status == "active")
-        available = {"workbook_stt": "UNPROVEN"}
-        supplier_contact = {}
-        may_read_contact = "master_data:supplier:read" in _permissions(actor)
-        for name in ("contact_name", "contact_phone", "contact_email"):
-            if may_read_contact:
-                supplier_contact[name] = getattr(supplier, name)
-            available[f"supplier.{name}"] = ("AVAILABLE" if supplier_contact.get(name) else "MISSING") if may_read_contact else "RESTRICTED"
-        details = []
-        for line in group["lines"]:
-            cell = next(row for row in line["cells"] if row["slot_id"] == str(slot_id))
-            line_id = UUID(line["id"])
-            position = authority.cells[group_id, line_id, slot_id]
-            saved = authority.values[group_id, line_id, slot_id]
-            handoff = authority.handoffs[line_id]
-            lineage = dict(lookup=handoff.lookup_state, handoff_sha256=handoff.handoff_sha256, identity_sha256=handoff.identity_sha256,
-                           spec_sha256=handoff.spec_sha256, terms_sha256=handoff.terms_sha256,
-                           material_sha256=position.material_sha256, price_sha256=position.price_sha256,
-                           history=position.history_reference if saved.state in {"AUTO", "HISTORY"} else None)
-            details.append({**{key: value for key, value in line.items() if key != "cells"},
-                            "proposal": {**cell, "provenance": saved.provenance}, "lineage": lineage, "workbook_stt": None})
-        for name in ("display_name", "tax_code", "address"):
-            available[f"supplier.{name}"] = "AVAILABLE" if getattr(supplier, name) else "MISSING"
-        binding = dict(version=1, formatter_version=1, pricing_policy_version=1, organization_id=str(actor.organization_id),
-            project=dict(id=str(project.id), name=project.name, version=project.row_version),
-            customer=dict(id=str(customer.id), name=customer.legal_name, version=customer.row_version),
-            supplier=dict(id=str(supplier.id), name=supplier.legal_name, display_name=supplier.display_name, tax_code=supplier.tax_code,
-                          address=supplier.address, version=supplier.row_version, **supplier_contact),
-            group_id=str(group_id), slot_id=str(slot_id), preparation=prepared["token"], lines=details,
-            field_availability=available, actual_coverage=0)
-        return QuoteDataSnapshot(**binding, snapshot_sha256=canonical_digest(binding)).model_dump(mode="json", exclude_unset=True)
+        return quote_data_snapshot(db, actor, authority, group_id, slot_id)
+
+
+def quote_data_snapshot(db, actor, authority, group_id, slot_id):
+    prepared = projection(authority)
+    require(prepared["readiness"] == "PREPARATION_READY", "nccq_snapshot_proposal_held")
+    group = next((row for row in prepared["groups"] if row["id"] == str(group_id)), None)
+    require(group is not None, "nccq_snapshot_group_unavailable")
+    slot = next((row for row in group["slots"] if row["id"] == str(slot_id)), None)
+    require(slot is not None, "nccq_snapshot_slot_unavailable")
+    project = authority.price.snapshot.project
+    customer = scoped_one(db, Customer, id=project.customer_id, organization_id=actor.organization_id)
+    supplier = scoped_one(db, Supplier, id=UUID(slot["issuer_id"]), organization_id=actor.organization_id)
+    require(customer is not None and customer.status == "active" and supplier is not None and supplier.status == "active")
+    available = {"workbook_stt": "UNPROVEN"}
+    supplier_contact = {}
+    may_read_contact = "master_data:supplier:read" in _permissions(actor)
+    for name in ("contact_name", "contact_phone", "contact_email"):
+        if may_read_contact:
+            supplier_contact[name] = getattr(supplier, name)
+        available[f"supplier.{name}"] = ("AVAILABLE" if supplier_contact.get(name) else "MISSING") if may_read_contact else "RESTRICTED"
+    details = []
+    for line in group["lines"]:
+        cell = next(row for row in line["cells"] if row["slot_id"] == str(slot_id))
+        line_id = UUID(line["id"])
+        position = authority.cells[group_id, line_id, slot_id]
+        saved = authority.values[group_id, line_id, slot_id]
+        handoff = authority.handoffs[line_id]
+        lineage = dict(lookup=handoff.lookup_state, handoff_sha256=handoff.handoff_sha256, identity_sha256=handoff.identity_sha256,
+                       spec_sha256=handoff.spec_sha256, terms_sha256=handoff.terms_sha256,
+                       material_sha256=position.material_sha256, price_sha256=position.price_sha256,
+                       history=position.history_reference if saved.state in {"AUTO", "HISTORY"} else None)
+        details.append({**{key: value for key, value in line.items() if key != "cells"},
+                        "proposal": {**cell, "provenance": saved.provenance}, "lineage": lineage, "workbook_stt": None})
+    for name in ("display_name", "tax_code", "address"):
+        available[f"supplier.{name}"] = "AVAILABLE" if getattr(supplier, name) else "MISSING"
+    binding = dict(version=1, formatter_version=1, pricing_policy_version=1, organization_id=str(actor.organization_id),
+        project=dict(id=str(project.id), name=project.name, version=project.row_version),
+        customer=dict(id=str(customer.id), name=customer.legal_name, version=customer.row_version),
+        supplier=dict(id=str(supplier.id), name=supplier.legal_name, display_name=supplier.display_name, tax_code=supplier.tax_code,
+                      address=supplier.address, version=supplier.row_version, **supplier_contact),
+        group_id=str(group_id), slot_id=str(slot_id), preparation=prepared["token"], lines=details,
+        field_availability=available, actual_coverage=0)
+    return QuoteDataSnapshot(**binding, snapshot_sha256=canonical_digest(binding)).model_dump(mode="json", exclude_unset=True)

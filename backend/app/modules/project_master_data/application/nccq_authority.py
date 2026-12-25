@@ -148,6 +148,11 @@ def current_identity(db, snapshot, handoff):
         handoff.canonical_asset_id, handoff.variant_id, handoff.identity_sha256, handoff.spec_sha256)
 
 
+def quote_material_sha256(group_id, slot_id, issuer, line_sha256, currency_id, handoff, terms_sha256):
+    return canonical_digest([1, str(group_id), str(slot_id), str(issuer.supplier_id), issuer.digest,
+                             line_sha256, str(currency_id), handoff.spec_sha256, handoff.identity_sha256, terms_sha256])
+
+
 def prepare_authority(db, actor, snapshot, independent_origins, catalog, storage, *, locked=False):
     scope = snapshot.project.organization_id, snapshot.project.id
     admission, terms = admitted(db, snapshot.project, kind="TARGET_B2")
@@ -185,9 +190,8 @@ def prepare_authority(db, actor, snapshot, independent_origins, catalog, storage
                 history_reference = dict(origin_project_id=str(attached.origin_project_id),
                     version_id=str(attached.reuse_version_id), activation_receipt_id=str(attached.activation_receipt_id),
                     result_id=str(handoff.historical_result_id), material_sha256=history_material) if actual is not None else None
-                material = canonical_digest([1, str(group.id), str(slot.id), str(issuer.supplier_id), issuer.digest,
-                                             price.line_digests[line_id], str(line.appraised_currency_id), handoff.spec_sha256,
-                                             handoff.identity_sha256, admission.terms_sha256])
+                material = quote_material_sha256(group.id, slot.id, issuer, price.line_digests[line_id],
+                                                 line.appraised_currency_id, handoff, admission.terms_sha256)
                 price_dependency = canonical_digest([1, str(price.confirmation.id), format(line.appraised_unit_price, "f"),
                                                      history_material, format(historical_p, "f") if historical_p is not None else None,
                                                      handoff.lookup_state, identity_current])

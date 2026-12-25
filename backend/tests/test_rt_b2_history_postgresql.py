@@ -473,7 +473,8 @@ def b2_historical_commands(db, roles, entry, paired, files, quote_state, request
     return identity, (request, terms, storage, result_id, tuple(published), raw_password)
 
 
-def target_tracer(db, roles, entry, files, identity, historical, *, populate=False, line_count=3, split=False):
+def target_tracer(db, roles, entry, files, identity, historical, *, populate=False, line_count=3, split=False,
+                  consume_quote_snapshot=None):
     migrator, ordinary, provisioner = roles[:3]
     from tests import test_rt_a2_cutover_postgresql as a2
     from tests import test_rt_a3_price_work_postgresql as a3
@@ -641,7 +642,9 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
                 command_id=uuid4(), token=projection["token"], group_id=group["id"], edits=edits), storage)
         final = prepare_quote_data_snapshot(open_app, request, project.id, target["session"].id, group_id,
                                            UUID(historical_cells[0]["slot_id"]), storage)
-        assert final["actual_coverage"] == 0 and len(final["lines"]) == 3
+        assert final["actual_coverage"] == 0 and len(final["lines"]) == line_count
+        if consume_quote_snapshot is not None:
+            return consume_quote_snapshot(open_app, request, storage, final, target)
         assert all(line["proposal"]["amount_vnd"] in {"100", "105", "110", "109", "101", "102"} for line in final["lines"])
         from app.modules.project_master_data.application import supplier_quote_authority
 
@@ -740,7 +743,7 @@ def reconfirm_price(case, open_app, command, handoff, prior, line_id, selections
     assert recorded["result_id"] != prior and a3._prepare(case).status == "COMPLETE"
 
 
-def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
+def build_scenario(root, roles, *, populate=False, line_count=3, split=False, consume_quote_snapshot=None):
     migrator, ordinary = roles[:2]
     files = RetainedSyntheticFiles(root / f"origin-files-{uuid4().hex}")
     retained = RetainedQuotationFiles(root / f"retained-quotes-{uuid4().hex}")
@@ -817,7 +820,8 @@ def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
             assert all(len(current.supplier_quotes.items[quote.id]) == 3 for quote in current.supplier_quotes.confirmed_heads.values())
         pair = source_pair(db, entry, files)
         identity, historical = b2_historical_commands(db, roles, entry, pair, files, current.supplier_quotes, request, password)
-        return target_tracer(db, roles, entry, files, identity, historical, populate=populate, line_count=line_count, split=split)
+        return target_tracer(db, roles, entry, files, identity, historical, populate=populate, line_count=line_count,
+                             split=split, consume_quote_snapshot=consume_quote_snapshot)
 
 
 @pytest.fixture(scope="module")
