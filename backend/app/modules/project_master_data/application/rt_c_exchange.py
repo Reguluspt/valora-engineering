@@ -1,6 +1,7 @@
-"""Private synthetic exchange for one approved DOC-Q candidate and supplier slot."""
+"""Private synthetic exchange for an approved DOC-Q candidate and supplier slot."""
 
 from datetime import datetime
+from decimal import Decimal, localcontext
 from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -19,7 +20,9 @@ from app.modules.project_master_data.application.asset_review_authority import c
 from app.modules.project_master_data.application.case_cutover_authority import authorize, read_project
 from app.modules.project_master_data.application.doc_q_commands import (
     DOCQ_CANDIDATE_CONTRACT, DOCQ_CONTAINER_NAME, DOCQ_DOCUMENT_TYPE,
-    DOCQ_STORAGE_PROFILE_ID, QuoteCandidateCommand, _replay_existing_candidate,
+    DOCQ_STORAGE_PROFILE_ID, DOCQ_V3, DOCQ_V3_SOURCE, QuoteCandidateCommand, SyntheticSource,
+    _replay_existing_candidate, _decimal_snapshot, _audit_mapping, _resolve_template, _read_template_bytes,
+    canonical_decimal, decimal_quote, reported_decimal,
 )
 from app.modules.project_master_data.application.nccq_commands import quote_data_snapshot
 from app.modules.project_master_data.application.nccq_history_authority import require
@@ -28,10 +31,11 @@ from app.modules.project_master_data.application.nccq_transactions import propos
 from app.modules.project_master_data.application.price_work_authority import unavailable
 from app.modules.project_master_data.application.supplier_quote_source import run_storage
 from app.modules.project_master_data.models import AuditEvent
-from app.modules.project_master_data.nccq_proposal_schemas import ClosedModel, Digest, ProposalToken, Vnd
+from app.modules.project_master_data.nccq_proposal_schemas import ClosedModel, Digest, ProposalToken, QuoteDataSnapshot, Vnd
 
 
 SCHEMA = "rt-c-synthetic-exchange-v1"
+SCHEMA_V3 = "rt-c-synthetic-exchange-v3"
 RETURN_TYPE = "rt_c_synthetic_quote_return"
 TEMPLATE_CONTENT_SHA256 = "3775ef119f263dff405a94a9ec71e7773d3096c53fa856a56037aaa9791c61d2"
 TEMPLATE_SOURCE_SHA256 = "7ad957f12fc6cda9dcc8791df0bb4640ed596cd67373cb0d75e6096a7745fe96"
@@ -66,6 +70,53 @@ class SyntheticPilot(ClosedModel):
     template_version_id: UUID
     generation_command_id: UUID
     candidate: RevisionRef
+    source: SyntheticSource | None = Field(default=None, exclude=True)
+
+
+def _check_approval(pilot, registry, expected_digest=None):
+    if not pilot.source:
+        return
+    case, slot, company = pilot.source.selection()
+    require((str(pilot.organization_id), str(pilot.project_id), str(pilot.actor_user_id),
+             str(pilot.workbench_session_id), str(pilot.group_id), str(pilot.slot_id),
+             str(pilot.supplier_id), str(pilot.template_version_id)) ==
+            (case["tenant_id"], case["project_id"], case["operator_id"], case["session_id"],
+             case["group_id"], slot["slot_id"], slot["supplier_id"], company["template_version_id"]),
+            "rt_c_synthetic_scope")
+    require(registry is not None, "rt_c_template_registry_required")
+    approved = _resolve_template(registry, organization_id=pilot.organization_id,
+                                 template_version_id=pilot.template_version_id,
+                                 supplier_id=pilot.supplier_id, source=pilot.source)
+    require(expected_digest is None or approved.snapshot_sha256 == expected_digest, "rt_c_template_changed")
+    _read_template_bytes(registry, approved)
+
+
+def _document_scope(pilot, document_ids):
+    if not pilot.source:
+        require(not document_ids, "rt_c_synthetic_scope")
+        return (pilot.candidate.document_id,)
+    require(pilot.candidate.document_id in document_ids and len(set(document_ids)) == len(document_ids)
+            and 3 <= len(document_ids) <= 6, "rt_c_synthetic_scope")
+    return tuple(sorted(document_ids))
+
+
+def _event(pilot, event):
+    return f"{event}_V3_{pilot.slot_id.hex}" if pilot.source else event
+
+
+def _template_sha(pilot):
+    if pilot.source:
+        return pilot.source.selection()[2]["template_sha256"]
+    return TEMPLATE_CONTENT_SHA256
+
+
+def _check_command_id(db, pilot, command_id):
+    if pilot.source:
+        existing = db.scalar(select(AuditEvent.id).where(
+            AuditEvent.organization_id == pilot.organization_id, AuditEvent.entity_id == pilot.project_id,
+            AuditEvent.correlation_id == str(command_id),
+        ).limit(1))
+        require(existing is None, "rt_c_command_conflict")
 
 
 class AcceptDocumentRevision(ClosedModel):
@@ -115,6 +166,56 @@ class SyntheticReturn(ClosedModel):
     currency: Literal["VND"]
     terms: Annotated[str, Field(min_length=1, max_length=4000)]
     lines: Annotated[tuple[ReturnedLine, ...], Field(min_length=1, max_length=150)]
+
+
+class DecimalReturnLine(ClosedModel):
+    line_id: UUID
+    unit: str
+    quantity: str
+    unit_price_vnd: str
+    amount_vnd: str
+
+
+class DecimalReturn(ClosedModel):
+    schema_version: Literal["rt-c-synthetic-return-v3"]
+    sent_receipt_id: UUID
+    quotation_number: Annotated[str, Field(min_length=1, max_length=128)]
+    issued_at: datetime
+    issuer_id: UUID
+    currency: Literal["VND"]
+    terms: dict[str, str]
+    lines: Annotated[tuple[DecimalReturnLine, ...], Field(min_length=1, max_length=150)]
+    reported_total_vnd: str
+
+
+def _compare_return(pilot, quotation):
+    case, slot, _ = pilot.source.selection()
+    expected = {row["line_id"]: row for row in case["lines"]}
+    prices = {str(row.line_id): row.unit_price_vnd for row in quotation.lines}
+    require(len(prices) == len(quotation.lines) and set(prices) <= set(expected), "rt_c_return_scope_mismatch")
+    require(set(quotation.terms) <= set(slot["terms"]), "rt_c_return_scope_mismatch")
+    holds = []
+    if set(prices) != set(expected):
+        holds.append("MISSING_LINES")
+    if any(quotation.terms.get(key) != value for key, value in slot["terms"].items()):
+        holds.append("Cần xác nhận")
+    for row in quotation.lines:
+        source = expected[str(row.line_id)]
+        require(row.unit == source["unit"] and row.quantity == source["quantity"], "rt_c_return_scope_mismatch")
+        reported_decimal(row.amount_vnd)
+    actual = decimal_quote([row for row in case["lines"] if row["line_id"] in prices], prices)
+    amounts = {row["line_id"]: row["amount_vnd"] for row in actual["lines"]}
+    if any(amounts[str(row.line_id)] != row.amount_vnd for row in quotation.lines):
+        holds.append("LINE_AMOUNT_MISMATCH")
+    reported = reported_decimal(quotation.reported_total_vnd)
+    if reported != Decimal(actual["total_vnd"]):
+        holds.append("TOTAL_MISMATCH")
+    with localcontext() as context:
+        context.prec = 96
+        delta = canonical_decimal(reported - Decimal(actual["total_vnd"]))
+        displayed_sum = sum(int(row["amount_display"].replace(".", "")) for row in actual["lines"])
+    return {"calculation": actual, "holds": holds, "rounding": "ROUND_HALF_UP",
+            "reported_delta_vnd": delta, "displayed_line_sum_vnd": str(displayed_sum)}
 
 
 class ExchangeReceipt(ClosedModel):
@@ -168,31 +269,35 @@ def _read_revision(db, pilot, ref, store, *, document_type, profile, container, 
 
 def _candidate(owner, pilot, request, store):
     command = QuoteCandidateCommand(
-        contract_version=DOCQ_CANDIDATE_CONTRACT, command_id=pilot.generation_command_id,
+        contract_version=DOCQ_V3 if pilot.source else DOCQ_CANDIDATE_CONTRACT, command_id=pilot.generation_command_id,
         workbench_session_id=pilot.workbench_session_id, group_id=pilot.group_id,
         slot_id=pilot.slot_id, template_version_id=pilot.template_version_id,
     )
     source = _replay_existing_candidate(owner.db, request=request, project_id=pilot.project_id,
-                                        command=command, identity=owner.actor)
+                                        command=command, identity=owner.actor, source=pilot.source)
     require(source is not None, "rt_c_docq_receipt_required")
     current = quote_data_snapshot(owner.db, owner.actor, owner.authority, pilot.group_id, pilot.slot_id)
     require(source["document_id"] == str(pilot.candidate.document_id)
             and source["revision_id"] == str(pilot.candidate.revision_id)
             and source["candidate_content_sha256"] == pilot.candidate.sha256
-            and source["template_content_sha256"] == TEMPLATE_CONTENT_SHA256
-            and source["template_source_reference_sha256"] == TEMPLATE_SOURCE_SHA256
+            and source["template_content_sha256"] == _template_sha(pilot)
+            and source["template_source_reference_sha256"] == (DOCQ_V3_SOURCE if pilot.source else TEMPLATE_SOURCE_SHA256)
             and source["supplier_id"] == current["supplier"]["id"] == str(pilot.supplier_id)
             and source["data_snapshot_sha256"] == current["snapshot_sha256"]
             and source["line_count"] == len(current["lines"])
             and source["preparation_digest_sha256"] == canonical_digest(current["preparation"]),
             "rt_c_candidate_basis_changed")
+    if pilot.source:
+        require(source["decimal_snapshot"] == _decimal_snapshot(pilot.source, QuoteDataSnapshot.model_validate(current)),
+                "rt_c_candidate_basis_changed")
     _, custody = _read_revision(
         owner.db, pilot, pilot.candidate, store, document_type=DOCQ_DOCUMENT_TYPE,
         profile=DOCQ_STORAGE_PROFILE_ID, container=DOCQ_CONTAINER_NAME,
         max_bytes=32_000_000,
     )
     return {"docq_receipt_id": source["receipt_id"], "docq_receipt_sha256": source["receipt_sha256"],
-            "template_version_id": source["template_version_id"], "template_sha256": TEMPLATE_CONTENT_SHA256,
+            "template_version_id": source["template_version_id"], "template_sha256": _template_sha(pilot),
+            **({"decimal_snapshot": source["decimal_snapshot"]} if pilot.source else {}),
             "template_snapshot_sha256": source["template_snapshot_sha256"],
             "snapshot_sha256": current["snapshot_sha256"], "candidate": pilot.candidate.model_dump(mode="json"),
             "custody": custody}, current
@@ -207,7 +312,7 @@ def _pilot_binding(pilot):
 def _journal(db, pilot):
     rows = db.scalars(select(AuditEvent).where(
         AuditEvent.organization_id == pilot.organization_id, AuditEvent.entity_id == pilot.project_id,
-        AuditEvent.event_name.in_(EVENTS.values()),
+        AuditEvent.event_name.in_([_event(pilot, name) for name in EVENTS.values()]),
     ).limit(len(STEPS) + 1)).all()
     by_action = {row.command_name: row for row in rows}
     require(len(by_action) == len(rows) <= len(STEPS)
@@ -230,7 +335,14 @@ def _journal(db, pilot):
             require(isinstance(candidate, dict)
                     and candidate.get("candidate") == pilot.candidate.model_dump(mode="json")
                     and candidate.get("template_version_id") == str(pilot.template_version_id)
-                    and candidate.get("template_sha256") == TEMPLATE_CONTENT_SHA256, "rt_c_journal_integrity")
+                    and candidate.get("template_sha256") == _template_sha(pilot), "rt_c_journal_integrity")
+            if pilot.source:
+                case, slot, company = pilot.source.selection()
+                exact = candidate.get("decimal_snapshot")
+                require(isinstance(exact, dict) and exact.get("source_sha256") == DOCQ_V3_SOURCE
+                        and exact.get("mapping") == _audit_mapping(company) and exact.get("case_id") == case["case_id"]
+                        and slot["supplier_id"] == str(pilot.supplier_id)
+                        and len(case["lines"]) == basis.get("line_count"), "rt_c_journal_integrity")
             # Older local receipts have no eligibility proof. They remain readable as history.
             line_count = basis.get("line_count")
             require(line_count is None or (type(line_count) is int and 1 <= line_count <= 150), "rt_c_journal_integrity")
@@ -244,8 +356,8 @@ def _journal(db, pilot):
                            and (line_count is None or observed_count == line_count))
         else:
             coverage_ok = observed_count == 0
-        require(row.event_name == EVENTS[action] and row.entity_type == "Project"
-                and row.actor_user_id == pilot.actor_user_id and payload.get("schema") == SCHEMA
+        require(row.event_name == _event(pilot, EVENTS[action]) and row.entity_type == "Project"
+                and row.actor_user_id == pilot.actor_user_id and payload.get("schema") == (SCHEMA_V3 if pilot.source else SCHEMA)
                 and payload.get("stage") == action and payload.get("receipt_id") == str(row.id)
                 and payload.get("command_id") == row.correlation_id
                 and row.correlation_id not in command_ids and bool(row.correlation_id)
@@ -306,9 +418,16 @@ def _read_return(db, pilot, ref, store, sent, expected_units, *, locked=True):
         max_bytes=2_000_000, locked=locked,
     )
     try:
-        quotation = SyntheticReturn.model_validate_json(content)
+        model = DecimalReturn if pilot.source else SyntheticReturn
+        quotation = model.model_validate_json(content)
     except ValidationError:
         unavailable("rt_c_return_invalid")
+    if pilot.source:
+        require(quotation.sent_receipt_id == UUID(sent["receipt_id"]) and quotation.issuer_id == pilot.supplier_id
+                and quotation.quotation_number.strip() and quotation.issued_at.utcoffset() is not None,
+                "rt_c_return_scope_mismatch")
+        return {"revision": ref.model_dump(mode="json"), "custody": custody,
+                "quotation": quotation.model_dump(mode="json"), **_compare_return(pilot, quotation)}
     returned = {str(line.line_id): line.unit for line in quotation.lines}
     require(quotation.sent_receipt_id == UUID(sent["receipt_id"]) and quotation.issuer_id == pilot.supplier_id
             and len(returned) == len(quotation.lines) and returned == expected_units
@@ -320,27 +439,32 @@ def _read_return(db, pilot, ref, store, sent, expected_units, *, locked=True):
 
 def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
                            command: AcceptDocumentRevision | RecordSent | AdmitActual | ConfirmActual,
-                           *, source_storage, candidate_store, return_store=None, retained_return=None) -> ExchangeReceipt:
+                           *, source_storage, candidate_store, return_store=None, retained_return=None,
+                           document_ids=(), template_registry=None) -> ExchangeReceipt:
     """One transactional transition. This seam is called only by the isolated synthetic consumer."""
     action = command.action
     index = STEPS.index(action)
     require(command.token.session_id == pilot.workbench_session_id and candidate_store.provider_kind in {"fake", "local"},
             "rt_c_synthetic_scope")
     request_sha = canonical_digest(command.model_dump(mode="json"))
-    if index < 2:
+    if index < 2 and not pilot.source:
         receipt = _early_replay(session_factory, request, pilot, action, command.command_id, request_sha)
         if receipt is not None:
             return _result(receipt, replayed=True)
-    document_ids = (pilot.candidate.document_id,)
+    document_ids = _document_scope(pilot, document_ids)
     if index >= 2 and retained_return is not None:
         require(return_store is not None and return_store.provider_kind in {"fake", "local"}
                 and retained_return.document_id != pilot.candidate.document_id, "rt_c_synthetic_scope")
-        document_ids = tuple(sorted((*document_ids, retained_return.document_id)))
+        if pilot.source:
+            require(retained_return.document_id in document_ids, "rt_c_synthetic_scope")
+        else:
+            document_ids = tuple(sorted((*document_ids, retained_return.document_id)))
     with proposal_owner(session_factory, request, pilot.project_id, command, source_storage,
                         document_ids=document_ids, additional_permissions=frozenset({PERMISSIONS[action]})) as owner:
         if (owner.actor.organization_id, owner.actor.actor_user_id) != (pilot.organization_id, pilot.actor_user_id):
             unavailable("rt_c_actor_forbidden", 403)
         candidate, current = _candidate(owner, pilot, request, candidate_store)
+        _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
         proof = actual_dependencies(owner.authority, pilot)
         require(len(proof) == len(current["lines"]), "rt_c_line_proof_required")
         units = {line["id"]: line["unit"] for line in current["lines"]}
@@ -361,6 +485,7 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
                         and receipt["returned"] == _read_return(owner.db, pilot, retained_return, return_store, chain[1], units),
                         "rt_c_return_changed")
             return _result(receipt, replayed=True)
+        _check_command_id(owner.db, pilot, command.command_id)
         require(index == len(chain) and all(row["command_id"] != str(command.command_id) for row in chain),
                 "rt_c_predecessor_required")
         previous = chain[-1] if chain else None
@@ -378,8 +503,9 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
             else:
                 require(str(command.admitted_receipt_id) == previous["receipt_id"] and returned == previous["returned"],
                         "rt_c_admission_changed")
+                require(not returned.get("holds"), "rt_c_return_held")
         receipt_id = uuid4()
-        receipt = {"schema": SCHEMA, "stage": action, "receipt_id": str(receipt_id),
+        receipt = {"schema": SCHEMA_V3 if pilot.source else SCHEMA, "stage": action, "receipt_id": str(receipt_id),
                    "command_id": str(command.command_id), "actor_user_id": str(owner.actor.actor_user_id),
                    "request_sha256": request_sha, "basis": basis, "returned": returned,
                    "predecessor_sha256": previous["receipt_sha256"] if previous else None,
@@ -388,10 +514,16 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
         receipt["receipt_sha256"] = canonical_digest(receipt)
         owner.ledger.insert(AuditEvent(
             id=receipt_id, organization_id=pilot.organization_id, actor_user_id=pilot.actor_user_id,
-            entity_type="Project", entity_id=pilot.project_id, event_name=EVENTS[action], command_name=action,
+            entity_type="Project", entity_id=pilot.project_id, event_name=_event(pilot, EVENTS[action]), command_name=action,
             correlation_id=str(command.command_id), created_at=utc_now(), payload=receipt,
         ))
         owner.db.flush()
+        if pilot.source:
+            _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
+            require(_candidate(owner, pilot, request, candidate_store)[0] == candidate, "rt_c_candidate_basis_changed")
+            if returned is not None:
+                require(_read_return(owner.db, pilot, retained_return, return_store, chain[1], units) == returned,
+                        "rt_c_return_changed")
         return _result(receipt, replayed=False)
 
 

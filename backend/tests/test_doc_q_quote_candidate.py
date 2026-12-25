@@ -978,3 +978,69 @@ def test_doc_q_replay_rejects_changed_request_or_tampered_receipt(
         assert db.query(AuditEvent).filter_by(
             event_name=docq.DOCQ_RECEIPT_EVENT
         ).count() == 1
+
+V3_FIXTURES = FIXTURE_PATH.parent
+V3_MANIFEST = V3_FIXTURES / "rt-c-three-company-synthetic-manifest.json"
+
+
+@pytest.mark.parametrize("token", ["1e3", "1,25", "1.0000000000000000001", 0.5, "NaN", "Infinity", "0",
+                                    " 1", "1 ", "01", "1.0", "1.", ".5", "+1", "-1", "0.0", "1_000",
+                                    "1000000000000000000", 1, True, None])
+def test_v3_reject_noncanonical_money(token):
+    with pytest.raises(HTTPException):
+        docq.positive_decimal(token)
+
+
+def test_v3_exact_products_and_total():
+    from decimal import Decimal
+
+    value = "999999999999999999.999999999999999999"
+    lines = [{"line_id": str(i), "quantity": value} for i in range(150)]
+    quote = docq.decimal_quote(lines, {row["line_id"]: value for row in lines})
+    exact = 150 * (10**36 - 1)**2
+    assert Decimal(quote["total_vnd"]) == Decimal(f"{exact // 10**36}.{exact % 10**36:036d}")
+    assert docq.display_vnd(Decimal("0.5")) == "1"
+    assert docq.display_vnd(Decimal("0.4999")) == "0"
+
+
+@pytest.mark.parametrize("case_id", ["anon-3", "anon-150"])
+def test_v3_six_documents_and_exact_values(case_id):
+    import json
+    from docx import Document
+
+    raw = V3_MANIFEST.read_bytes()
+    case = next(item for item in json.loads(raw)["cases"] if item["case_id"] == case_id)
+    for slot in case["slots"]:
+        source = docq.SyntheticSource(raw, case_id, UUID(slot["slot_id"]))
+        _, _, company = source.selection()
+        for kind in ("proposal", "actual"):
+            prices = {line["line_id"]: line[kind + "_unit_vnd"] for line in slot["lines"]}
+            quote = docq.decimal_quote(case["lines"], prices)
+            assert quote["total_vnd"] == slot["totals"][kind + "_exact"]
+            assert quote["total_display"] == slot["totals"][kind + "_display"]
+            for row, expected in zip(quote["lines"], slot["lines"], strict=True):
+                for field in ("unit_vnd", "amount_vnd", "unit_display", "amount_display"):
+                    assert row[field] == expected[kind + "_" + field]
+            if kind == "actual":
+                continue
+            template = (V3_FIXTURES / company["template_file"]).read_bytes()
+            quote.update(mapping=company, terms=slot["terms"])
+            document = Document(io.BytesIO(docq.render_synthetic_docx(template, quote)))
+            table = document.tables[company["table_index"]]
+            assert table.rows[-1].cells[-1].text == quote["total_display"]
+            assert len(table.rows) == len(case["lines"]) + 4
+            for index, row in enumerate(quote["lines"]):
+                values = [cell.text for cell in table.rows[index + 2 + row["section"]].cells]
+                numbers = [row[key] for key in ("unit", "quantity_display", "unit_display", "amount_display")]
+                expected = [str(row["stt"]), row["name"], row["spec"], *numbers]
+                if company["issuer_key"] == "ANON-02":
+                    expected = [str(row["stt"]), row["name"] + "\n" + row["spec"], *numbers]
+                if company["issuer_key"] == "ANON-03":
+                    expected = [str(row["stt"]), row["name"], *numbers, row["spec"]]
+                assert values == expected
+            body = document.element.body.xml
+            assert "{{" not in body and all(value in body for value in slot["terms"].values())
+            with pytest.raises(HTTPException):
+                docq.render_synthetic_docx(template, {**quote, "terms": {"TAX": "unknown"}})
+    with pytest.raises(HTTPException):
+        docq.SyntheticSource(raw + b" ", case_id, UUID(slot["slot_id"])).selection()

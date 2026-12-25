@@ -5,12 +5,13 @@ from __future__ import annotations
 import copy
 import hashlib
 import io
+import json
 import re
 import uuid
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, Rounded, localcontext
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -20,10 +21,11 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.audit import log_audit_event
+from app.core.audit import log_audit_event, sanitize_payload
 from app.db.mixins import utc_now
 from app.modules.document_workspace.application import document_storage_service as storage_service
 from app.modules.document_workspace.domain.document_blob_store import (
+    BlobReadStatus,
     ChecksumVerificationStatus,
     CleanupStatus,
     CreateImmutableStatus,
@@ -41,13 +43,17 @@ from app.modules.document_workspace.models import (
 )
 from app.modules.project_master_data.application.asset_review_authority import canonical_digest
 from app.modules.project_master_data.application.case_cutover_authority import CutoverIdentity, authorize
-from app.modules.project_master_data.application.nccq_commands import prepare_quote_data_snapshot
+from app.modules.project_master_data.application.nccq_commands import prepare_quote_data_snapshot, quote_data_snapshot
+from app.modules.project_master_data.application.nccq_transactions import resolve_proposal
 from app.modules.project_master_data.application.nccq_history_transactions import PROJECT_EDIT
 from app.modules.project_master_data.application.supplier_quote_source import run_storage
 from app.modules.project_master_data.models import AuditEvent, Project, User
 from app.modules.project_master_data.nccq_proposal_schemas import ClosedModel, QuoteDataSnapshot
 
 DOCQ_CANDIDATE_CONTRACT = "doc-q-quote-candidate-v1"
+DOCQ_V3 = "doc-q-quote-candidate-v3"
+DOCQ_V3_RECEIPT = "docq-quote-candidate-receipt-v3"
+DOCQ_V3_SOURCE = "149e9ae7959734577aee38f0bd637b015df46256423cf8e8f804b50b1a8596d2"
 DOCQ_RECEIPT_SCHEMA = "docq-quote-candidate-receipt-v1"
 DOCQ_RECEIPT_EVENT = "DOCQ_QUOTE_CANDIDATE_RECORDED"
 DOCQ_DOCUMENT_TYPE = "supplier_quote_candidate"
@@ -91,7 +97,7 @@ def _require(condition, code: str, status: int = 409):
 class QuoteCandidateCommand(ClosedModel):
     """Closed caller input: identifiers only, never mapping or company binding."""
 
-    contract_version: Literal["doc-q-quote-candidate-v1"]
+    contract_version: Literal["doc-q-quote-candidate-v1", "doc-q-quote-candidate-v3"]
     command_id: UUID
     workbench_session_id: UUID
     group_id: UUID
@@ -204,6 +210,102 @@ class QuoteRenderManifest:
     values: QuoteRenderValues
     line_count: int
     preparation_digest_sha256: str
+    decimal_snapshot: dict | None = None
+
+
+@dataclass(frozen=True)
+class SyntheticSource:
+    """Server-owned, hash-pinned fixture. The command carries only identifiers."""
+
+    content: bytes
+    case_id: str
+    slot_id: UUID
+
+    def selection(self):
+        _require(hashlib.sha256(self.content).hexdigest() == DOCQ_V3_SOURCE, "docq_source_changed")
+        source = json.loads(self.content)
+        case = next((item for item in source["cases"] if item["case_id"] == self.case_id), None)
+        _require(case is not None, "docq_case_unavailable")
+        slot = next((item for item in case["slots"] if item["slot_id"] == str(self.slot_id)), None)
+        _require(slot is not None, "docq_slot_unavailable")
+        company = next(item for item in source["companies"] if item["supplier_id"] == slot["supplier_id"])
+        _require(all(slot[k] == company[k] for k in ("template_version_id", "template_sha256")),
+                 "docq_template_identity_mismatch")
+        return case, slot, company
+
+    def check_scope(self, identity, project_id, command):
+        case, slot, company = self.selection()
+        _require((str(identity.organization_id), str(identity.actor_user_id), str(project_id),
+                  str(command.workbench_session_id), str(command.group_id), str(command.slot_id),
+                  str(command.template_version_id)) ==
+                 (case["tenant_id"], case["operator_id"], case["project_id"], case["session_id"],
+                  case["group_id"], slot["slot_id"], company["template_version_id"]), "docq_source_scope_mismatch")
+
+
+_POSITIVE = re.compile(r"(?:[1-9][0-9]{0,17}|(?:0|[1-9][0-9]{0,17})\.[0-9]{0,17}[1-9])")
+
+
+def positive_decimal(value):
+    _require(isinstance(value, str) and _POSITIVE.fullmatch(value), "docq_decimal_invalid")
+    return Decimal(value)
+
+
+def reported_decimal(value):
+    # A product of two 18+18 inputs can have 36 fractional digits.
+    # Summing 150 such products can add three integer digits.
+    _require(isinstance(value, str) and re.fullmatch(
+        r"(?:[1-9][0-9]{0,38}|(?:0|[1-9][0-9]{0,38})\.[0-9]{0,35}[1-9])", value), "docq_decimal_invalid")
+    return Decimal(value)
+
+
+def canonical_decimal(value):
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def display_vnd(value):
+    return _format_vnd(int(value.to_integral_value(rounding=ROUND_HALF_UP)))
+
+
+def decimal_quote(lines, prices):
+    """Keep exact products and total separate from their printed representations."""
+    _require(1 <= len(lines) <= 150 and len(prices) == len(lines)
+             and set(prices) == {row["line_id"] for row in lines}, "docq_decimal_line_set")
+    rows = []
+    with localcontext() as context:
+        context.prec = 96
+        context.traps[Inexact] = context.traps[Rounded] = True
+        total = Decimal(0)
+        for line in lines:
+            price = positive_decimal(prices[line["line_id"]])
+            quantity = positive_decimal(line["quantity"])
+            amount = price * quantity
+            total += amount
+            rows.append({**line, "unit_vnd": canonical_decimal(price), "amount_vnd": canonical_decimal(amount),
+                         "quantity_display": line["quantity"].replace(".", ","), "unit_display": display_vnd(price),
+                         "amount_display": display_vnd(amount)})
+    return {"lines": rows, "total_vnd": canonical_decimal(total), "total_display": display_vnd(total)}
+
+
+def _audit_mapping(company):
+    # The common audit sanitizer reserves every field containing "key".
+    return {("company_code" if field == "issuer_key" else field): value for field, value in company.items()}
+
+
+def _decimal_snapshot(source, snapshot):
+    case, slot, company = source.selection()
+    _require(str(snapshot.supplier.id) == slot["supplier_id"] and snapshot.preparation.epoch == case["policy_epoch"],
+             "docq_source_scope_mismatch")
+    official = {str(row.id): row for row in snapshot.lines}
+    _require(set(official) == {row["line_id"] for row in case["lines"]}, "docq_decimal_line_set")
+    for row in case["lines"]:
+        line = official[row["line_id"]]
+        _require((line.name, line.specification, line.unit, canonical_decimal(Decimal(line.quantity))) ==
+                 (row["name"], row["spec"], row["unit"], row["quantity"]), "docq_source_line_changed")
+    quote = decimal_quote(case["lines"], {row["line_id"]: row["proposal_unit_vnd"] for row in slot["lines"]})
+    return {"schema": "docq-decimal-snapshot-v3", "case_id": case["case_id"], "source_sha256": DOCQ_V3_SOURCE,
+            "source_revision": 3, "mapping": _audit_mapping(company), "terms": slot["terms"], "rounding": "ROUND_HALF_UP",
+            "preparation": snapshot.preparation.model_dump(mode="json"), **quote}
 
 
 def _required_text(value: str | None, code: str) -> str:
@@ -439,6 +541,57 @@ def verify_rendered_quote_docx(
                 _require(rendered.read(name) == source.read(name), "docq_render_package_changed")
 
 
+def render_synthetic_docx(template_bytes, quote):
+    company = quote["mapping"]
+    _require(hashlib.sha256(template_bytes).hexdigest() == company["template_sha256"], "docq_template_byte_hash_mismatch")
+    with zipfile.ZipFile(io.BytesIO(template_bytes)) as archive:
+        root = etree.fromstring(archive.read("word/document.xml"))
+    body = root.find(_w("body"))
+    table = body.findall(_w("tbl"))[company["table_index"]]
+    rows = table.findall(_w("tr"))
+    prototypes = [rows[index] for index in company["repeat_rows"]]
+    fields = {"STT", "NAME", "SPEC", "UNIT", "QTY", "PRICE", "AMOUNT"}
+    terms = quote["terms"]
+    _require(set(terms) == {"TAX", "TRANSPORT", "INSTALLATION"} and all(value.strip() for value in terms.values()),
+             "docq_conditions_required")
+    mapped = set()
+    for locator in company["locators"]:
+        field = locator["field"]
+        element = _all_text_elements(body[locator["body_index"]])[locator["text_index"]]
+        _require(element.text.count("{{" + field + "}}") == 1, "docq_mapping_invalid")
+        mapped.add((element, field))
+    _require(len(mapped) == 18 and len(_template_placeholders(root)) == 18,
+             "docq_mapping_invalid")
+    _require(_template_placeholders(rows[company["total_row_index"]]) == ("TOTAL",), "docq_mapping_invalid")
+    _ensure_repeat_header(rows[0])
+    for section, prototype in enumerate(prototypes):
+        _require(set(_template_placeholders(prototype)) == fields, "docq_mapping_invalid")
+        for line in quote["lines"]:
+            if line["section"] != section:
+                continue
+            clone = copy.deepcopy(prototype)
+            values = {"STT": str(line["stt"]), "NAME": line["name"], "SPEC": line["spec"],
+                      "UNIT": line["unit"], "QTY": line["quantity_display"], "PRICE": line["unit_display"],
+                      "AMOUNT": line["amount_display"]}
+            _replace_in_text_elements(_all_text_elements(clone), values)
+            for element in _all_text_elements(clone):
+                if element.text and "\n" in element.text:
+                    first, *rest = element.text.split("\n")
+                    element.text = first
+                    for part in rest:
+                        element.addnext(etree.Element(_w("br")))
+                        element = element.getnext()
+                        element.addnext(etree.Element(_w("t")))
+                        element = element.getnext()
+                        element.text = part
+            prototype.addprevious(clone)
+        table.remove(prototype)
+    _replace_in_text_elements(_all_text_elements(root), {**terms, "TOTAL": quote["total_display"]})
+    _require(not _template_placeholders(root) and len(table.findall(_w("tr"))) == 4 + len(quote["lines"]),
+             "docq_render_invalid")
+    return _rewrite_document_zip(template_bytes, etree.tostring(root, encoding="UTF-8", xml_declaration=True))
+
+
 def _bind_snapshot(
     snapshot_data: dict, command: QuoteCandidateCommand, identity: CutoverIdentity, project: Project
 ) -> QuoteDataSnapshot:
@@ -495,6 +648,7 @@ def _resolve_template(
     organization_id: UUID,
     template_version_id: UUID,
     supplier_id: UUID,
+    source: SyntheticSource | None = None,
 ) -> ApprovedTemplateVersion:
     version = registry.resolve_approved_template_version(
         organization_id=organization_id, template_version_id=template_version_id
@@ -504,7 +658,12 @@ def _resolve_template(
     _require(version.template_version_id == template_version_id, "docq_template_identity_mismatch")
     _require(version.status == DOCQ_TEMPLATE_STATUS_APPROVED, "docq_template_not_approved")
     _require(version.supplier_id == supplier_id, "docq_template_supplier_mismatch")
-    _require(version.company_code == DOCQ_PILOT_COMPANY_CODE, "docq_template_company_mismatch")
+    if source:
+        _, _, company = source.selection()
+        _require(version.company_code == company["issuer_key"] and version.content_sha256 == company["template_sha256"]
+                 and version.source_reference_sha256 == DOCQ_V3_SOURCE, "docq_template_company_mismatch")
+    else:
+        _require(version.company_code == DOCQ_PILOT_COMPANY_CODE, "docq_template_company_mismatch")
     _require(version.media_type == DOCQ_MEDIA_TYPE, "docq_template_media_invalid")
     _require(
         isinstance(version.source_reference_sha256, str)
@@ -563,8 +722,10 @@ def _receipt_body(
     decision_sha256: str,
 ) -> dict:
     return {
-        "schema": DOCQ_RECEIPT_SCHEMA,
-        "contract_version": DOCQ_CANDIDATE_CONTRACT,
+        "schema": DOCQ_V3_RECEIPT if manifest.decimal_snapshot else DOCQ_RECEIPT_SCHEMA,
+        **({"decimal_snapshot": manifest.decimal_snapshot,
+            "decimal_snapshot_sha256": canonical_digest(manifest.decimal_snapshot)} if manifest.decimal_snapshot else {}),
+        "contract_version": command.contract_version,
         "command_id": str(command.command_id),
         "organization_id": str(snapshot.organization_id),
         "project_id": str(snapshot.project.id),
@@ -612,7 +773,7 @@ def _request_sha256(
 ) -> str:
     return canonical_digest({
         "schema": "docq-quote-candidate-request-v1",
-        "contract_version": DOCQ_CANDIDATE_CONTRACT,
+        "contract_version": command.contract_version,
         "command": command.model_dump(mode="json"),
         "decision_sha256": decision_sha256,
         "plan_sha256": plan_sha256,
@@ -684,12 +845,16 @@ def _replay_existing_candidate(
     project_id: UUID,
     command: QuoteCandidateCommand,
     identity: CutoverIdentity | None = None,
+    source: SyntheticSource | None = None,
 ) -> dict | None:
     if identity is None:
         identity = authorize(
             db, request, project_id, workbench_id=command.workbench_session_id,
             required=PROJECT_EDIT, mutation=True,
         )
+    _require((command.contract_version == DOCQ_V3) == (source is not None), "docq_contract_mismatch")
+    if source:
+        source.check_scope(identity, project_id, command)
     org_id = identity.organization_id
     _require(identity.workbench_session_id == command.workbench_session_id, "docq_replay_conflict")
     project = db.scalar(
@@ -748,7 +913,7 @@ def _replay_existing_candidate(
         and candidate.storage_profile_id == DOCQ_STORAGE_PROFILE_ID
         and candidate.container_name == DOCQ_CONTAINER_NAME
         and candidate.media_type == DOCQ_MEDIA_TYPE
-        and candidate.generator_version == DOCQ_GENERATOR_VERSION
+        and candidate.generator_version == (DOCQ_V3 if source else DOCQ_GENERATOR_VERSION)
         and candidate.object_key == expected_object_key,
         "docq_replay_integrity_failed",
     )
@@ -877,8 +1042,8 @@ def _replay_existing_candidate(
         "docq_receipt_integrity_failed",
     )
     _require(
-        receipt.get("schema") == DOCQ_RECEIPT_SCHEMA
-        and receipt.get("contract_version") == DOCQ_CANDIDATE_CONTRACT
+        receipt.get("schema") == (DOCQ_V3_RECEIPT if source else DOCQ_RECEIPT_SCHEMA)
+        and receipt.get("contract_version") == command.contract_version
         and receipt.get("command_id") == str(command.command_id)
         and receipt.get("organization_id") == str(org_id)
         and receipt.get("project_id") == str(project_id)
@@ -907,7 +1072,7 @@ def _replay_existing_candidate(
         and receipt.get("auto_accepted") is False
         and receipt.get("status") == "CANDIDATE_RECORDED"
         and receipt.get("confirmation_status") == "PREPARED_FOR_COMPANY_CONFIRMATION"
-        and receipt.get("company_code") == DOCQ_PILOT_COMPANY_CODE,
+        and receipt.get("company_code") == (source.selection()[2]["issuer_key"] if source else DOCQ_PILOT_COMPANY_CODE),
         "docq_receipt_integrity_failed",
     )
     _require(
@@ -920,6 +1085,14 @@ def _replay_existing_candidate(
         == receipt["request_sha256"],
         "docq_receipt_integrity_failed",
     )
+    if source:
+        case, slot, company = source.selection()
+        exact = receipt.get("decimal_snapshot")
+        _require(isinstance(exact, dict) and canonical_digest(exact) == receipt.get("decimal_snapshot_sha256")
+                 and exact.get("case_id") == case["case_id"] and exact.get("source_sha256") == DOCQ_V3_SOURCE
+                 and exact.get("mapping") == _audit_mapping(company) and receipt.get("supplier_id") == slot["supplier_id"]
+                 and receipt.get("template_content_sha256") == company["template_sha256"]
+                 and receipt.get("template_source_reference_sha256") == DOCQ_V3_SOURCE, "docq_replay_conflict")
     return {**receipt, "receipt_sha256": claimed, "replayed": True}
 
 
@@ -1025,19 +1198,50 @@ def generate_quote_candidate(
     storage,
     template_registry: TemplateVersionRegistry,
     blob_store: DocumentBlobStore,
+    *,
+    source: SyntheticSource | None = None,
+    document_ids: tuple[UUID, ...] = (),
 ) -> dict:
     """One isolated internal DOC-Q command around the existing snapshot producer."""
     command = QuoteCandidateCommand.model_validate(command)
+    _require(source is not None or not document_ids, "docq_contract_mismatch")
+    _require(len(document_ids) <= 2 and len(set(document_ids)) == len(document_ids), "docq_document_scope")
+    document_ids = tuple(sorted(document_ids))
+
+    def prepare():
+        if source is None:
+            return prepare_quote_data_snapshot(
+                session_factory, request, project_id, command.workbench_session_id,
+                command.group_id, command.slot_id, storage,
+            )
+        with session_factory() as db, db.begin(), db.no_autoflush:
+            actor = authorize(db, request, project_id, workbench_id=command.workbench_session_id,
+                              required=PROJECT_EDIT, mutation=True)
+            source.check_scope(actor, project_id, command)
+            authority = resolve_proposal(db, request, project_id, actor, storage, document_ids=document_ids)
+            return quote_data_snapshot(db, actor, authority, command.group_id, command.slot_id)
+
     with session_factory() as db:
         replay = _replay_existing_candidate(
-            db, request=request, project_id=project_id, command=command
+            db, request=request, project_id=project_id, command=command, source=source
         )
     if replay is not None:
+        if source:
+            version = _resolve_template(template_registry, organization_id=UUID(replay["organization_id"]),
+                                        template_version_id=command.template_version_id,
+                                        supplier_id=UUID(replay["supplier_id"]), source=source)
+            _require(version.snapshot_sha256 == replay["template_snapshot_sha256"], "docq_template_changed")
+            _read_template_bytes(template_registry, version)
+            verified = run_storage(blob_store.read_verified(
+                object_key=f"{UUID(replay['organization_id']).hex}/{project_id.hex}/"
+                           f"{UUID(replay['document_id']).hex}/{UUID(replay['execution_intent_id']).hex}.docx",
+                expected_sha256=replay["candidate_content_sha256"],
+                expected_byte_length=replay["candidate_byte_length"], max_bytes=32_000_000))
+            _require(verified.status == BlobReadStatus.MATCH and isinstance(verified.content, bytes)
+                     and hashlib.sha256(verified.content).hexdigest() == replay["candidate_content_sha256"],
+                     "docq_replay_integrity_failed")
         return replay
-    snapshot_data = prepare_quote_data_snapshot(
-        session_factory, request, project_id, command.workbench_session_id,
-        command.group_id, command.slot_id, storage,
-    )
+    snapshot_data = prepare()
     with session_factory() as db:
         identity = authorize(
             db, request, project_id, workbench_id=command.workbench_session_id,
@@ -1054,29 +1258,39 @@ def generate_quote_candidate(
         template_registry,
         organization_id=snapshot.organization_id,
         template_version_id=command.template_version_id,
-        supplier_id=snapshot.supplier.id,
+        supplier_id=snapshot.supplier.id, source=source,
     )
     template_bytes = _read_template_bytes(template_registry, template)
-    manifest = _prepare_render_manifest(snapshot)
-    candidate_bytes = render_quote_candidate_docx(template_bytes, manifest.values)
+    if source:
+        exact = _decimal_snapshot(source, snapshot)
+        values = QuoteRenderValues(supplier=snapshot.supplier.name, recipient=snapshot.customer.name,
+                                   rows=(), total=exact["total_display"])
+        manifest = QuoteRenderManifest(values, len(snapshot.lines), canonical_digest(exact["preparation"]), exact)
+        candidate_bytes = render_synthetic_docx(template_bytes, exact)
+    else:
+        manifest = _prepare_render_manifest(snapshot)
+        candidate_bytes = render_quote_candidate_docx(template_bytes, manifest.values)
     candidate_sha256 = hashlib.sha256(candidate_bytes).hexdigest()
     plan = {
         "schema": "docq-quote-candidate-plan-v1",
-        "contract_version": DOCQ_CANDIDATE_CONTRACT,
+        "contract_version": command.contract_version,
         "mapping_version": 1,
         "formatter_version": 1,
         "document_type": DOCQ_DOCUMENT_TYPE,
         "media_type": DOCQ_MEDIA_TYPE,
-        "generator_version": DOCQ_GENERATOR_VERSION,
+        "generator_version": DOCQ_V3 if source else DOCQ_GENERATOR_VERSION,
         "template_version_id": str(template.template_version_id),
         "template_snapshot_sha256": template.snapshot_sha256,
         "template_content_sha256": template.content_sha256,
-        "field_mapping": DOCQ_FIELD_MAPPING,
+        "field_mapping": exact["mapping"] if source else DOCQ_FIELD_MAPPING,
     }
+    if source:
+        plan.update(schema="docq-quote-candidate-plan-v3", mapping_version=3, formatter_version=3,
+                    decimal_snapshot_sha256=canonical_digest(exact))
     plan_sha256 = canonical_digest(plan)
     decision = {
-        "schema": "docq-quote-candidate-decision-v1",
-        "contract_version": DOCQ_CANDIDATE_CONTRACT,
+        "schema": "docq-quote-candidate-decision-v3" if source else "docq-quote-candidate-decision-v1",
+        "contract_version": command.contract_version,
         "command_id": str(command.command_id),
         "organization_id": str(snapshot.organization_id),
         "project_id": str(snapshot.project.id),
@@ -1149,7 +1363,7 @@ def generate_quote_candidate(
         _require(current_project.row_version == snapshot.project.version, "docq_project_stale")
         replay = _replay_existing_candidate(
             db, request=request, project_id=project_id, command=command,
-            identity=current_identity,
+            identity=current_identity, source=source,
         )
         if replay is not None:
             transaction.rollback()
@@ -1187,7 +1401,7 @@ def generate_quote_candidate(
             container_name=DOCQ_CONTAINER_NAME,
             object_key=object_key,
             media_type=DOCQ_MEDIA_TYPE,
-            generator_version=DOCQ_GENERATOR_VERSION,
+            generator_version=DOCQ_V3 if source else DOCQ_GENERATOR_VERSION,
         )
         state = run_storage(
             storage_service.create_or_recover_storage_object(
@@ -1220,19 +1434,20 @@ def generate_quote_candidate(
                 and current_project.row_version == snapshot.project.version,
                 "docq_project_stale",
             )
-            fresh_data = prepare_quote_data_snapshot(
-                session_factory, request, project_id, command.workbench_session_id,
-                command.group_id, command.slot_id, storage,
-            )
+            fresh_data = prepare()
             fresh_snapshot = _bind_snapshot(fresh_data, command, fresh_identity, current_project)
             _require(fresh_snapshot.snapshot_sha256 == snapshot.snapshot_sha256, "docq_snapshot_stale")
             fresh_template = _resolve_template(
                 template_registry,
                 organization_id=org_id,
                 template_version_id=command.template_version_id,
-                supplier_id=fresh_snapshot.supplier.id,
+                supplier_id=fresh_snapshot.supplier.id, source=source,
             )
             _require(fresh_template == template, "docq_template_changed")
+            if source:
+                _require(_decimal_snapshot(source, fresh_snapshot) == exact
+                         and _read_template_bytes(template_registry, fresh_template) == template_bytes,
+                         "docq_source_changed")
 
         def finalize_callback(session, revision, binding):
             _require(
@@ -1277,6 +1492,8 @@ def generate_quote_candidate(
             )
             receipt_sha256 = canonical_digest(body)
             receipt = {**body, "receipt_sha256": receipt_sha256}
+            if source:
+                _require(sanitize_payload(receipt) == receipt, "docq_receipt_integrity_failed")
             log_audit_event(
                 session,
                 event_name=DOCQ_RECEIPT_EVENT,

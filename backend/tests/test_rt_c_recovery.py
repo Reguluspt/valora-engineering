@@ -56,3 +56,87 @@ def test_actual_eligibility_preserves_price_only_change_and_holds_changed_line(m
     recipient.legal_name = "Changed synthetic recipient"
     with pytest.raises(HTTPException, match="rt_c_recipient_changed"):
         recovery._eligible_lines(None, pilot, basis, ())
+
+
+@pytest.mark.parametrize("case_index,slot_index,change,hold", [
+    (0, 0, "delta", "TOTAL_MISMATCH"),
+    (0, 1, "condition", "Cần xác nhận"),
+    (1, 2, "missing", "MISSING_LINES"),
+    (0, 0, "line", "LINE_AMOUNT_MISMATCH"),
+])
+def test_v3_preserve_return_discrepancies(case_index, slot_index, change, hold):
+    import json
+    from uuid import UUID
+
+    from app.modules.project_master_data.application import doc_q_commands as docq
+    from app.modules.project_master_data.application import rt_c_exchange as exchange
+    from tests.test_doc_q_quote_candidate import V3_MANIFEST
+    from tests.test_rt_c_exchange_postgresql import _v3_return
+
+    content = V3_MANIFEST.read_bytes()
+    case = json.loads(content)["cases"][case_index]
+    slot = case["slots"][slot_index]
+    pilot = SimpleNamespace(source=docq.SyntheticSource(content, case["case_id"], UUID(slot["slot_id"])))
+    returned = _v3_return(slot, case["lines"], uuid4())
+    assert not exchange._compare_return(pilot, returned)["holds"]
+    if change == "delta":
+        returned = returned.model_copy(update={"reported_total_vnd": str(Decimal(returned.reported_total_vnd) + 10)})
+    elif change == "condition":
+        returned = returned.model_copy(update={"terms": {k: v for k, v in returned.terms.items() if k != "INSTALLATION"}})
+    elif change == "missing":
+        returned = returned.model_copy(update={"lines": returned.lines[:-1]})
+    else:
+        wrong = returned.lines[0].model_copy(update={"amount_vnd": "1"})
+        returned = returned.model_copy(update={"lines": (wrong, *returned.lines[1:])})
+    original = returned.model_dump_json()
+    comparison = exchange._compare_return(pilot, returned)
+    assert hold in comparison["holds"]
+    assert original == returned.model_dump_json()
+    if change == "delta":
+        assert Decimal(returned.reported_total_vnd) - Decimal(comparison["calculation"]["total_vnd"]) == 10
+    if change == "missing":
+        assert len(comparison["calculation"]["lines"]) == 149
+    with pytest.raises(HTTPException, match="rt_c_return_scope_mismatch"):
+        exchange._compare_return(pilot, returned.model_copy(update={"lines": (*returned.lines, returned.lines[0])}))
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_rt_c_size_binding_rejects_mixed_or_reused_database(monkeypatch, local):
+    import json
+
+    from tests.test_rt_c_exchange_postgresql import rt_c_binding
+
+    for key in ("VALORA_RT_C_CI_BINDINGS", "VALORA_RT_C_LOCAL_BINDINGS", "GITHUB_ACTIONS", "CI"):
+        monkeypatch.delenv(key, raising=False)
+    if not local:
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setenv("CI", "true")
+    key = "VALORA_RT_C_LOCAL_BINDINGS" if local else "VALORA_RT_C_CI_BINDINGS"
+    system = "7723253071457140632"
+    bindings = {
+        str(size): {
+            "database": f"valora_rt_c_synthetic_{size}", "line_count": size,
+            "oid": 16000 + size, "system": system, "address": "127.0.0.1",
+            "port": 55432 if local else 5432, "started": "2026-01-01 00:00:00+00",
+            "marker": f"VALORA-252-RT-C-THREE-SLOTS/SYNTHETIC-ONLY/{system}/{size}",
+        }
+        for size in (3, 150)
+    }
+    monkeypatch.setenv(key, json.dumps(bindings))
+    assert rt_c_binding(3) == bindings["3"]
+    assert rt_c_binding(150) == bindings["150"]
+    for change in (
+        {"oid": bindings["3"]["oid"]},
+        {"database": bindings["3"]["database"]},
+        {"line_count": 3},
+        {"marker": bindings["3"]["marker"]},
+        {"system": "1"},
+        {"port": 55433},
+        {"address": "192.0.2.1"},
+    ):
+        monkeypatch.setenv(key, json.dumps({**bindings, "150": {**bindings["150"], **change}}))
+        with pytest.raises(AssertionError):
+            rt_c_binding(150)
+    monkeypatch.setenv(key, json.dumps({"3": bindings["3"]}))
+    with pytest.raises(AssertionError):
+        rt_c_binding(3)
