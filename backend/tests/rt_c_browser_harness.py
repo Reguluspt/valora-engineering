@@ -15,10 +15,10 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import Field
 import uvicorn
 
+from app.api import auth
 from app.modules.project_master_data.application import rt_c_exchange as exchange
 from app.modules.project_master_data.application import rt_c_recovery as recovery
 from app.modules.project_master_data.application.case_cutover_authority import authorize, get_cookie_keys
-from tests.test_rt_b2_history_postgresql import ORIGIN
 
 
 Command = Annotated[exchange.AcceptDocumentRevision | exchange.RecordSent | exchange.AdmitActual | exchange.ConfirmActual,
@@ -48,7 +48,7 @@ PAGE = """<!doctype html>
 
 
 def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app, source_storage,
-                candidates, returns, retain):
+                candidates, returns, retain, monkeypatch):
     browser = Path(os.environ["VALORA_RT_C_CHROMIUM"])
     assert browser.is_file()
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -58,8 +58,10 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
 
     @api.middleware("http")
     async def loopback(request, call_next):
+        origins = request.headers.getlist("origin")
         if (request.client is None or request.client.host != "127.0.0.1"
-                or request.headers.get("host") != ORIGIN.removeprefix("http://")):
+                or request.headers.getlist("host") != [origin.removeprefix("http://")]
+                or (origins and origins != [origin]) or (request.method == "POST" and origins != [origin])):
             return JSONResponse({"detail": "synthetic loopback required"}, status_code=403)
         return await call_next(request)
 
@@ -117,7 +119,9 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         if os.name == "nt":
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", int(ORIGIN.rsplit(":", 1)[1])))
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        monkeypatch.setattr(auth.settings, "backend_cors_origins", origin)
         server = uvicorn.Server(uvicorn.Config(api, host="127.0.0.1", access_log=False, log_level="warning", proxy_headers=False))
         thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
@@ -130,7 +134,7 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
             access = get_cookie_keys()[0]
             profile = tmp_path / "chromium"
             profile.mkdir()
-            config = dict(origin=ORIGIN, browser=str(browser), profile=str(profile), rows=line_count,
+            config = dict(origin=origin, browser=str(browser), profile=str(profile), rows=line_count,
                           cookies=[{"name": name, "value": synthetic_request.cookies[name], "httpOnly": name == access}
                                    for name in (access, "XSRF-TOKEN")],
                           candidate=pilot.candidate.model_dump(mode="json"), token=token.model_dump(mode="json"))

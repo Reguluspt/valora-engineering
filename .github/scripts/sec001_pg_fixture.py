@@ -70,6 +70,9 @@ B2_ROLES = ("rt_b2_migrator", "rt_b2_app", "rt_b2_admission", "rt_b2_observer")
 B2_MARKER = "VALORA-252-RT-B.2-NCCQ-PREPARATION"
 B2_OPPONENT = "rt_b2_opponent"
 B2_OPPONENT_NODE = "test_project_lock_serializes_nccq_opponent"
+RT_C_DATABASE = "valora_rt_c_synthetic"
+RT_C_ROLES = ("rt_c_migrator", "rt_c_app", "rt_c_admission", "rt_c_observer")
+RT_C_FILE = "tests/test_rt_c_exchange_postgresql.py"
 B2_ADMISSION = "project_nccq_admissions"
 B2_FACTS = (
     "nccq_historical_results", "nccq_historical_reuse_versions", "nccq_history_command_receipts",
@@ -241,6 +244,10 @@ def regression(shard=None):
             arguments.extend(first)
         else:
             arguments.extend(f"--ignore={name}" for name in first)
+    if env.get("GITHUB_ACTIONS") == "true" and (
+        shard is None or (RT_C_FILE in first if shard == "a" else RT_C_FILE not in first)
+    ):
+        env.update(provision_rt_c_ci(env))
     nodes = run_tests("regression", arguments, env)
     t1 = [node for node in nodes if node.split("::", 1)[0] in T1_FILES]
     if shard is None and not t1:
@@ -364,7 +371,7 @@ def grant_lane(cursor, revision, *, roles=B1_ROLES):
         apply(admission, "INSERT", (B1_ADMISSION,))
 
 
-def grant_b2_candidate(cursor):
+def grant_b2_candidate(cursor, *, roles=B2_ROLES):
     def apply(role, verb, tables, columns=()):
         names = sql.SQL(", ").join(sql.Identifier("public", name) for name in tables)
         privilege = sql.SQL(verb)
@@ -372,7 +379,7 @@ def grant_b2_candidate(cursor):
             privilege = sql.SQL("{} ({})").format(privilege, sql.SQL(", ").join(map(sql.Identifier, columns)))
         cursor.execute(sql.SQL("GRANT {} ON {} TO {}").format(privilege, names, sql.Identifier(role)))
 
-    _, app, admission, observer = B2_ROLES
+    _, app, admission, observer = roles
     apply(app, "SELECT", (B2_ADMISSION, *B2_FACTS, *B2_SOURCE_READ))
     apply(app, "INSERT", (*B2_FACTS, *B2_OWNER_APPEND))
     apply(app, "UPDATE", ("knowledge_versions",), ("status", "updated_at"))
@@ -382,6 +389,81 @@ def grant_b2_candidate(cursor):
     apply(admission, "INSERT", (B2_ADMISSION,))
     apply(observer, "SELECT", (B2_ADMISSION, *B2_FACTS, "knowledge_versions", "knowledge_lineage"))
     apply(observer, "SELECT", ("audit_events",), ("id", "organization_id", "actor_user_id", "entity_id", "event_name", "command_name", "created_at"))
+
+
+def provision_rt_c_ci(env):
+    """Create a dedicated database on the verified disposable regression service."""
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=BACKEND, text=True).strip()
+    if (env.get("GITHUB_ACTIONS") != "true" or env.get("CI") != "true"
+            or env.get("GITHUB_REPOSITORY") != "Reguluspt/valora-engineering"
+            or env.get("VALORA_EXPECTED_SOURCE_SHA") != head
+            or (env.get("POSTGRES_HOST"), env.get("POSTGRES_PORT"), env.get("POSTGRES_DB"),
+                env.get("POSTGRES_USER")) != ("localhost", "5432", "valora", "valora")):
+        raise RuntimeError("RT-C requires the exact source and disposable regression service")
+    browser = Path(env["VALORA_NCCQ_CHROMIUM"])
+    if not browser.is_absolute() or not browser.is_file():
+        raise RuntimeError("RT-C requires the preflighted Chromium binary")
+    containers = subprocess.check_output([
+        "docker", "ps", "--no-trunc", "--filter", "ancestor=postgres:16", "--filter", "publish=5432", "--format", "{{.ID}}",
+    ], text=True).splitlines()
+    if len(containers) != 1 or not re.fullmatch(r"[0-9a-f]{64}", containers[0]):
+        raise RuntimeError("Expected one disposable regression PostgreSQL16 service")
+    system = subprocess.check_output([
+        "docker", "exec", containers[0], "psql", "-X", "-U", "valora", "-d", "valora", "-Atc",
+        "SELECT system_identifier FROM pg_control_system()",
+    ], text=True).strip()
+    if not system.isdecimal():
+        raise RuntimeError("Missing regression PostgreSQL system identity")
+    return provision_rt_c_database(env, system, browser)
+
+
+def provision_rt_c_database(env, system, browser):
+    """Use bootstrap only for fixture creation; tests use the dedicated roles."""
+    passwords = {role: secrets.token_hex(24) for role in RT_C_ROLES}
+    for password in passwords.values():
+        print(f"::add-mask::{password}", flush=True)
+    location = dict(host="127.0.0.1", port=5432, connect_timeout=5)
+    owner, app, *_ = RT_C_ROLES
+    with psycopg.connect(**location, user="valora", dbname="valora", password=env["POSTGRES_PASSWORD"],
+                         autocommit=True) as admin:
+        observed, major, fsync, address, port, started = admin.execute("""
+            SELECT system_identifier::text, current_setting('server_version_num')::int / 10000,
+                   current_setting('fsync'), host(inet_server_addr()), inet_server_port(), pg_postmaster_start_time()::text
+            FROM pg_control_system()
+        """).fetchone()
+        if (observed, major, fsync, port) != (system, 16, "on", 5432):
+            raise RuntimeError("Loopback is not the verified regression PostgreSQL16 service")
+        for role, password in passwords.items():
+            admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB "
+                                  "NOCREATEROLE NOREPLICATION").format(sql.Identifier(role), sql.Literal(password)))
+        database = sql.Identifier(RT_C_DATABASE)
+        admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE template0").format(database, sql.Identifier(owner)))
+        admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
+        admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            database, sql.SQL(", ").join(map(sql.Identifier, RT_C_ROLES[1:]))))
+        marker = f"VALORA-252-RT-C-01/SYNTHETIC-ONLY/{system}"
+        admin.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(database, sql.Literal(marker)))
+        oid, = admin.execute("SELECT oid::int FROM pg_database WHERE datname=%s", (RT_C_DATABASE,)).fetchone()
+    migration = {**env, "POSTGRES_HOST": "127.0.0.1", "POSTGRES_PORT": "5432", "POSTGRES_DB": RT_C_DATABASE,
+                 "POSTGRES_USER": owner, "POSTGRES_PASSWORD": passwords[owner]}
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", B2_HEAD], env=migration, cwd=BACKEND, check=True)
+    with psycopg.connect(**location, user=owner, dbname=RT_C_DATABASE, password=passwords[owner]) as db:
+        with db.cursor() as cursor:
+            grant_lane(cursor, "b1252c0f0001", roles=RT_C_ROLES)
+            grant_b2_candidate(cursor, roles=RT_C_ROLES)
+            app_role = sql.Identifier(app)
+            cursor.execute(sql.SQL("""
+                GRANT SELECT, INSERT ON document_records, document_revisions, document_revision_current_heads,
+                    document_storage_execution_intents, document_storage_candidates, document_storage_execution_states,
+                    document_storage_execution_events, storage_object_bindings TO {}
+            """).format(app_role))
+            cursor.execute(sql.SQL("GRANT UPDATE (title) ON document_records TO {}").format(app_role))
+            cursor.execute(sql.SQL(
+                "GRANT UPDATE ON document_storage_execution_states, document_revision_current_heads TO {}"
+            ).format(app_role))
+    binding = dict(database=RT_C_DATABASE, system=system, marker=marker, address=address, port=port, started=started, oid=oid)
+    return {"VALORA_RT_C_CI_BINDING": json.dumps(binding), "VALORA_RT_C_CHROMIUM": str(browser),
+            **{f"VALORA_{role.upper()}_PASSWORD": value for role, value in passwords.items()}}
 
 
 @contextmanager

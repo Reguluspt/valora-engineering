@@ -1,6 +1,7 @@
 """Exercise the private synthetic exchange with real proposal, custody and audit transactions."""
 
 import hashlib
+import json
 import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,11 @@ from tests.test_rt_b2_history_postgresql import ORIGIN, RetainedQuotationFiles, 
 
 @pytest.fixture
 def local_roles():
+    if "VALORA_RT_C_CI_BINDING" in os.environ:
+        yield from ci_roles()
+        return
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        pytest.fail("Full CI must provision the dedicated RT-C PostgreSQL fixture")
     if os.environ.get("VALORA_RT_C_LOCAL") != "1":
         pytest.skip("Requires the dedicated RT-C synthetic PostgreSQL fixture")
     engines = [
@@ -47,6 +53,49 @@ def local_roles():
                     "FROM pg_database WHERE datname=current_database()"
                 )).one() == ("VALORA-252-RT-C-01/SYNTHETIC-ONLY", 45523)
         yield engines[0], engines[1], engines[0]
+    finally:
+        for engine in engines:
+            engine.dispose()
+
+
+def ci_roles():
+    """Authenticate each connection against the exact dedicated runner database."""
+    binding = json.loads(os.environ["VALORA_RT_C_CI_BINDING"])
+    assert binding["database"] == "valora_rt_c_synthetic"
+    assert binding["port"] == 5432
+    assert binding["marker"] == f"VALORA-252-RT-C-01/SYNTHETIC-ONLY/{binding['system']}"
+    assert os.environ.get("VALORA_RT_C_CHROMIUM"), "Full CI must exercise Chromium on both RT-C sizes"
+    engines = []
+    try:
+        for role in ("rt_c_migrator", "rt_c_app", "rt_c_admission"):
+            url = URL.create("postgresql+psycopg", host="127.0.0.1", port=binding["port"],
+                             database=binding["database"], username=role,
+                             password=os.environ[f"VALORA_{role.upper()}_PASSWORD"])
+            engine = create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": 5})
+            engines.append(engine)
+
+            @event.listens_for(engine, "checkout")
+            def verify(raw, _record, _proxy, expected_role=role):
+                with raw.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT d.datname, current_user, session_user, d.oid, shobj_description(d.oid, 'pg_database'),
+                               host(inet_server_addr()), inet_server_port(), pg_postmaster_start_time()::text,
+                               current_setting('server_version_num')::int / 10000, current_setting('fsync'),
+                               r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, r.rolreplication, r.rolinherit,
+                               EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
+                        FROM pg_database d JOIN pg_roles r ON r.rolname = current_user
+                        WHERE d.datname = current_database()
+                    """)
+                    assert cursor.fetchone() == (
+                        binding["database"], expected_role, expected_role, binding["oid"], binding["marker"],
+                        binding["address"], binding["port"], binding["started"], 16, "on",
+                        False, False, False, False, False, False, False,
+                    )
+                    cursor.execute("SELECT version_num FROM public.alembic_version")
+                    assert cursor.fetchall() == [("b2252c0f0001",)]
+                raw.rollback()
+
+        yield tuple(engines)
     finally:
         for engine in engines:
             engine.dispose()
@@ -167,7 +216,7 @@ def test_exchange_exact_candidate_and_single_return(local_roles, tmp_path, monke
                 return _retain_return(open_app, target, returns, quotation, document_id=document_id)
 
             proof = run_browser(tmp_path, request, pilot, token, line_count, open_app, source_storage,
-                                candidates, returns, retain)
+                                candidates, returns, retain, monkeypatch)
             with Session(local_roles[1]) as witness:
                 events = witness.scalars(select(AuditEvent).where(
                     AuditEvent.organization_id == org, AuditEvent.entity_id == project,

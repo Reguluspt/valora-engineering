@@ -119,8 +119,9 @@ def run_identity_decision(session_factory, request, case, body):
 
 
 def create_browser_app(*, origin, roster, result_sources, quotation_store, browser_assets: Path | None = None):
-    if not re.fullmatch(r"http://127\.0\.0\.1:4672[0-9]", origin):
-        raise ValueError("Use the authorized NCCQ HTTP loopback range")
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", origin)
+    if not match or int(match[1]) > 65535:
+        raise ValueError("Use an exact NCCQ HTTP IPv4 loopback origin")
     if auth.settings.parsed_cors_origins != [origin] or auth.settings.valora_env not in {"local", "test"}:
         raise ValueError("Configure only the admitted NCCQ origin before loading auth")
     host = origin.removeprefix("http://")
