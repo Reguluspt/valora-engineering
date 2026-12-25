@@ -473,7 +473,8 @@ def b2_historical_commands(db, roles, entry, paired, files, quote_state, request
     return identity, (request, terms, storage, result_id, tuple(published), raw_password)
 
 
-def target_tracer(db, roles, entry, files, identity, historical, *, populate=False, line_count=3, split=False):
+def target_tracer(db, roles, entry, files, identity, historical, *, populate=False, line_count=3, split=False,
+                  consume_quote_snapshot=None):
     migrator, ordinary, provisioner = roles[:3]
     from tests import test_rt_a2_cutover_postgresql as a2
     from tests import test_rt_a3_price_work_postgresql as a3
@@ -641,7 +642,16 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
                 command_id=uuid4(), token=projection["token"], group_id=group["id"], edits=edits), storage)
         final = prepare_quote_data_snapshot(open_app, request, project.id, target["session"].id, group_id,
                                            UUID(historical_cells[0]["slot_id"]), storage)
-        assert final["actual_coverage"] == 0 and len(final["lines"]) == 3
+        assert final["actual_coverage"] == 0 and len(final["lines"]) == line_count
+        if consume_quote_snapshot is not None:
+            def reconfirm_target_price():
+                reconfirm_price(case, open_app, command, handoff, confirmation["result_id"], selected_line.id, selected,
+                                source.source_id, revision, storage)
+
+            def change_target_spec(line_id):
+                return apply_working_change(case, line_id, "description", "Revised synthetic specification")
+
+            return consume_quote_snapshot(open_app, request, storage, final, target, reconfirm_target_price, change_target_spec)
         assert all(line["proposal"]["amount_vnd"] in {"100", "105", "110", "109", "101", "102"} for line in final["lines"])
         from app.modules.project_master_data.application import supplier_quote_authority
 
@@ -694,11 +704,8 @@ def target_tracer(db, roles, entry, files, identity, historical, *, populate=Fal
         return final
 
 
-def reconfirm_price(case, open_app, command, handoff, prior, line_id, selections, source_id, revision, storage):
+def apply_working_change(case, line_id, field_key, draft_value):
     from tests import test_rt_a3_price_work_postgresql as a3
-    from app.modules.project_master_data.application.nccq_reuse_handoff import confirm_price_work_with_reuse
-    from app.modules.project_master_data.asset_review_line_schemas import DecideAssetLineReviewV2, ValidateAssetLineV2
-    from app.modules.project_master_data.asset_workbench_schemas import ConfirmAssetWorkbenchV2
     from app.modules.project_master_data.price_work_schemas import ApplyWorkingValue, PriceWorkAuthorityToken, SaveWorkingDraft
 
     request, project_id = case["request"], case["project_id"]
@@ -707,10 +714,20 @@ def reconfirm_price(case, open_app, command, handoff, prior, line_id, selections
     saved = a3.recovery.save_working_draft(request, project_id, SaveWorkingDraft(
         **prepared.model_dump(include=PriceWorkAuthorityToken.model_fields.keys()), contract_version="asset-line-draft-v2",
         line_id=line_id, expected_row_version=line_version,
-        expected_draft_id=None, expected_draft_sha256=None, field_key="appraised_unit_price", draft_value="200"))
-    applied = a3.recovery.apply_working_value(request, project_id, ApplyWorkingValue(
+        expected_draft_id=None, expected_draft_sha256=None, field_key=field_key, draft_value=draft_value))
+    return a3.recovery.apply_working_value(request, project_id, ApplyWorkingValue(
         **a3._token(case), contract_version="asset-line-apply-v2", line_id=line_id, expected_row_version=line_version,
-        drafts=[dict(id=saved["draft_id"], field_key="appraised_unit_price", draft_sha256=saved["draft_sha256"])]))
+        drafts=[dict(id=saved["draft_id"], field_key=field_key, draft_sha256=saved["draft_sha256"])]))
+
+
+def reconfirm_price(case, open_app, command, handoff, prior, line_id, selections, source_id, revision, storage):
+    from tests import test_rt_a3_price_work_postgresql as a3
+    from app.modules.project_master_data.application.nccq_reuse_handoff import confirm_price_work_with_reuse
+    from app.modules.project_master_data.asset_review_line_schemas import DecideAssetLineReviewV2, ValidateAssetLineV2
+    from app.modules.project_master_data.asset_workbench_schemas import ConfirmAssetWorkbenchV2
+
+    request, project_id = case["request"], case["project_id"]
+    applied = apply_working_change(case, line_id, "appraised_unit_price", "200")
     checked = a3.commands.validate_asset_line_v2(request, project_id, line_id, ValidateAssetLineV2(
         **a3._token(case), contract_version="asset-line-validation-v2", expected_row_version=applied["line_row_version"]))
     with open_app() as db:
@@ -740,7 +757,7 @@ def reconfirm_price(case, open_app, command, handoff, prior, line_id, selections
     assert recorded["result_id"] != prior and a3._prepare(case).status == "COMPLETE"
 
 
-def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
+def build_scenario(root, roles, *, populate=False, line_count=3, split=False, consume_quote_snapshot=None):
     migrator, ordinary = roles[:2]
     files = RetainedSyntheticFiles(root / f"origin-files-{uuid4().hex}")
     retained = RetainedQuotationFiles(root / f"retained-quotes-{uuid4().hex}")
@@ -765,12 +782,15 @@ def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
             print("Ordinary-role existing V1 origin projection PASS", flush=True)
 
         from app.modules.project_master_data.models import Currency, Supplier
+        from sqlalchemy.dialects.postgresql import insert
+
         db.info["supplier_quote_blob_store"] = retained
         currency = db.query(Currency).filter_by(code="VND").first()
         if currency is None:
-            currency = Currency(code="VND", display_name="Vietnamese dong", status="active", decimal_places=0)
-            db.add(currency)
+            db.execute(insert(Currency).values(code="VND", display_name="Vietnamese dong", status="active", decimal_places=0)
+                       .on_conflict_do_nothing(index_elements=[Currency.code]))
             db.commit()
+            currency = db.query(Currency).filter_by(code="VND").one()
         for line in snapshot(db, entry).lines:
             entry["line_id"] = line.id
             update_project_asset_line(project_id, line.id, ProjectAssetLineUpdate(row_version=line.row_version,
@@ -817,7 +837,8 @@ def build_scenario(root, roles, *, populate=False, line_count=3, split=False):
             assert all(len(current.supplier_quotes.items[quote.id]) == 3 for quote in current.supplier_quotes.confirmed_heads.values())
         pair = source_pair(db, entry, files)
         identity, historical = b2_historical_commands(db, roles, entry, pair, files, current.supplier_quotes, request, password)
-        return target_tracer(db, roles, entry, files, identity, historical, populate=populate, line_count=line_count, split=split)
+        return target_tracer(db, roles, entry, files, identity, historical, populate=populate, line_count=line_count,
+                             split=split, consume_quote_snapshot=consume_quote_snapshot)
 
 
 @pytest.fixture(scope="module")

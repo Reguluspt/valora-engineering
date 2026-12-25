@@ -117,8 +117,10 @@ def test_nccq_chromium_clipboard_persists_exact_snapshot(candidate_roles, tmp_pa
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         if os.name == "nt":
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", int(ORIGIN.rsplit(":", maxsplit=1)[1])))
-        app = create_browser_app(origin=ORIGIN, roster=data["roster"], result_sources=data["storage"],
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        monkeypatch.setattr(auth.settings, "backend_cors_origins", origin)
+        app = create_browser_app(origin=origin, roster=data["roster"], result_sources=data["storage"],
                                  quotation_store=data["quotation_store"], browser_assets=assets)
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", access_log=False, log_level="warning", proxy_headers=False))
         thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
@@ -136,7 +138,7 @@ def test_nccq_chromium_clipboard_persists_exact_snapshot(candidate_roles, tmp_pa
             profile = TemporaryDirectory(prefix="chromium-", dir=tmp_path)
             try:
                 assert Path(profile.name).resolve().parent == tmp_path.resolve()
-                request = dict(origin=ORIGIN, browser=str(browser), profile=profile.name,
+                request = dict(origin=origin, browser=str(browser), profile=profile.name,
                                sha=os.environ["VALORA_EXPECTED_SOURCE_SHA"], tree=source_tree, office=os.environ.get("VALORA_NCCQ_NATIVE_OFFICE"),
                                target=dict(project=str(target.project_id), session=str(target.workbench_id), rows=rows, historical=["100", "101", "102"]),
                                login=dict(organization_slug=target.organization_slug, email=target.actor_email, password=data["password"]))

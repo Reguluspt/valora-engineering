@@ -23,9 +23,11 @@ from app.modules.project_master_data.supplier_quote_models import SupplierQuoteF
 
 
 class ProposalLedger(_PriceWorkLedger):
-    def __init__(self, db):
+    def __init__(self, db, *, audit_only=False):
         super().__init__(db, OwnerOperation.CONFIRM)
-        self.allowed_inserts = {NccqProposalCell, NccqProposalReceipt, NccqProposalRevision, AuditEvent}
+        self.allowed_inserts = {AuditEvent}
+        if not audit_only:
+            self.allowed_inserts.update({NccqProposalCell, NccqProposalReceipt, NccqProposalRevision})
 
     def update(self, row, initial):
         unavailable("nccq_unregistered_write")
@@ -83,12 +85,18 @@ def _references(db, scope, confirmation_id, projects):
 def read_proposal(db, request, project_id, workbench_id, storage):
     db.connection().exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     identity = authorize(db, request, project_id, workbench_id=workbench_id, required=PROJECT_READ)
+    return identity, resolve_proposal(db, request, project_id, identity, storage)
+
+
+def resolve_proposal(db, request, project_id, identity, storage, *, document_ids=()):
+    workbench_id = identity.workbench_session_id
     scope = identity.organization_id, project_id
     fresh_session(db, request, identity)
     require_admission(db, scope)
     projects = _project_graph(db, scope[0], project_id, (), request, identity)
     authorize_origins(db, request, identity, set(projects) - {project_id})
-    snapshots = {key: read_authority(db, declare_inputs(db, (scope[0], key))) for key in projects}
+    snapshots = {key: read_authority(db, declare_inputs(db, (scope[0], key),
+                               document_ids=document_ids if key == project_id else ())) for key in projects}
     target = snapshots.pop(project_id)
     price = price_proof(db, target, snapshots)
     parents, items = load_handoffs(db, scope, price.confirmation.id)
@@ -97,12 +105,17 @@ def read_proposal(db, request, project_id, workbench_id, storage):
         authorize(db, request, project_id, workbench_id=workbench_id, exact=identity, required=HISTORY_READ)
         authorize_origins(db, request, identity, origins)
     catalog = supplier_catalog(db, scope[0])
-    authority = prepare_authority(db, identity, target, snapshots, catalog, storage)
-    return identity, authority
+    return prepare_authority(db, identity, target, snapshots, catalog, storage)
 
 
 @contextmanager
-def proposal_owner(session_factory, request, project_id, command, storage):
+def proposal_owner(session_factory, request, project_id, command, storage, *,
+                   document_ids=(), additional_permissions=frozenset()):
+    document_handoff = bool(document_ids)
+
+    def declare(db, org, target):
+        return declare_inputs(db, (org, target), document_ids=document_ids if target == project_id else ())
+
     try:
         with session_factory() as db, db.begin(), db.no_autoflush:
             conn = db.connection()
@@ -112,11 +125,13 @@ def proposal_owner(session_factory, request, project_id, command, storage):
             conn.exec_driver_sql("SET LOCAL statement_timeout = '20s'")
             session = read_session(db, request)
             org, workbench_id = session.organization_id, command.token.session_id
-            preliminary = authorize(db, request, project_id, workbench_id=workbench_id, required=PROJECT_EDIT, exact=session, mutation=True)
+            base_permissions = PROJECT_EDIT | additional_permissions
+            preliminary = authorize(db, request, project_id, workbench_id=workbench_id,
+                                    required=base_permissions, exact=session, mutation=True)
             independent, historical = _scope(db, request, preliminary, project_id, command.token.confirmation_id)
-            declarations = {project: declare_inputs(db, (org, project)) for project in independent}
+            declarations = {project: declare(db, org, project) for project in independent}
             projects = lock_projects(db, org, (*independent, *historical))
-            required = PROJECT_EDIT | (HISTORY_READ if historical else frozenset())
+            required = base_permissions | (HISTORY_READ if historical else frozenset())
             actor = authorize(db, request, project_id, workbench_id=workbench_id, required=required, exact=preliminary,
                               lock=True, mutation=True, lock_organization_exclusive=True)
             fresh_session(db, request, actor)
@@ -125,7 +140,7 @@ def proposal_owner(session_factory, request, project_id, command, storage):
             require(_scope(db, request, actor, project_id, command.token.confirmation_id) == (independent, historical),
                     "nccq_proposal_dependencies_changed")
             for declaration in declarations.values():
-                require(declare_inputs(db, declaration.scope) == declaration, "nccq_proposal_dependencies_changed")
+                require(declare(db, *declaration.scope) == declaration, "nccq_proposal_dependencies_changed")
                 lock_inputs(db, declaration, draft_ids=())
             snapshots = {key: read_authority(db, state) for key, state in declarations.items()}
             before = {key: _protected_state(db, snapshots[key], state, integrated=True) for key, state in declarations.items()}
@@ -137,24 +152,30 @@ def proposal_owner(session_factory, request, project_id, command, storage):
                     "nccq_proposal_dependencies_changed")
             authority = prepare_authority(db, actor, target, snapshots, catalog, storage, locked=True)
             require(authority.token == command.token, "nccq_proposal_token_changed")
-            ledger = ProposalLedger(db)
+            ledger = ProposalLedger(db, audit_only=document_handoff)
             yield ProposalOwner(db, actor, authority, ledger)
             ledger.prove_rows()
             audits = [written for written, row in ledger.flushed if isinstance(written.row, AuditEvent)]
-            require(len(audits) == 1, "nccq_proposal_unregistered_audit")
-            audit = audits[0].row
-            before[project_id][AuditEvent, (audit.id,)] = next(row for write, row in ledger.flushed if write.row is audit)
+            require(len(audits) == 1 or (document_handoff and not audits), "nccq_proposal_unregistered_audit")
+            if audits:
+                audit = audits[0].row
+                before[project_id][AuditEvent, (audit.id,)] = next(row for write, row in ledger.flushed if write.row is audit)
             fresh_session(db, request, actor)
             require(authorize(db, request, project_id, workbench_id=workbench_id, required=required,
                               exact=actor, mutation=True) == actor)
             authorize_origins(db, request, actor, (set(independent) | historical) - {project_id})
             require(_scope(db, request, actor, project_id, command.token.confirmation_id) == (independent, historical))
+            if document_handoff:
+                require(all(declare(db, org, key) == state for key, state in declarations.items()),
+                        "nccq_proposal_dependencies_changed")
             final = {key: read_authority(db, state) for key, state in declarations.items()}
             require(all(_protected_state(db, final[key], state, integrated=True) == before[key]
                         for key, state in declarations.items()), "nccq_proposal_protected_rows_changed")
             target_after = final.pop(project_id)
             latest = prepare_authority(db, actor, target_after, final, supplier_catalog(db, org), storage, locked=True)
-            fields = set(type(command.token).model_fields) - {"proposal_revision"}
+            fields = set(type(command.token).model_fields)
+            if not document_handoff:
+                fields.remove("proposal_revision")
             require(latest.token.model_dump(include=fields) == authority.token.model_dump(include=fields), "nccq_proposal_basis_changed")
             ledger.ready = True
     except DBAPIError as exc:

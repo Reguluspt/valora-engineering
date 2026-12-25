@@ -7,7 +7,8 @@ import { startChromium } from "./chromium_startup.mjs";
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const input = JSON.parse(Buffer.concat(chunks));
-assert.match(input.origin, /^http:\/\/127\.0\.0\.1:4672\d$/);
+const loopback = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(input.origin);
+assert.ok(loopback && Number(loopback[1]) <= 65535, "Expected an exact IPv4 loopback origin");
 assert.ok(input.browser && input.profile && input.login && input.target);
 
 async function eventually(check, description) {
