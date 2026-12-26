@@ -50,3 +50,12 @@
 .nccq-paste { padding: var(--valora-space-md); background: var(--valora-color-surface-secondary); }
 .nccq-paste textarea { min-height: calc(var(--valora-control-height) * 3); font: inherit; }
 .nccq-save { justify-content: flex-end; }
+
+.nccq-confirm { min-width: 0; align-content: start; }
+.nccq-confirm h2, .nccq-confirm p { margin: 0; }
+.nccq-confirm-grid { max-height: 52vh; overflow: auto; }
+.nccq-confirm-grid table { width: 100%; text-align: left; border-spacing: 0; }
+.nccq-confirm-grid thead { position: sticky; top: 0; background: var(--colorNeutralBackground1); z-index: 1; }
+.nccq-confirm-grid th, .nccq-confirm-grid td { padding: var(--valora-space-sm); }
+.nccq-confirm-grid td:last-child, .nccq-confirm-grid th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.nccq-confirm [data-reference] { padding-block: var(--valora-space-sm); }

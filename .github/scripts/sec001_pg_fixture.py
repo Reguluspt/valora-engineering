@@ -73,6 +73,12 @@ B2_OPPONENT_NODE = "test_project_lock_serializes_nccq_opponent"
 RT_C_CASES = (3, 150)
 RT_C_ROLE_KINDS = ("migrator", "app", "admission", "observer")
 RT_C_FILE = "tests/test_rt_c_exchange_postgresql.py"
+B07_FILE = "tests/test_b07_postgresql.py"
+B07_REQUIRED_NODES = {
+    f"{B07_FILE}::test_b07[{version}-{size}]"
+    for version in (1, 3)
+    for size in RT_C_CASES
+}
 RT_C_REQUIRED_NODES = {
     f"{RT_C_FILE}::{test}[{size}]"
     for size in RT_C_CASES
@@ -252,9 +258,14 @@ def regression(shard=None):
     includes_rt_c = (
         shard is None or (RT_C_FILE in first if shard == "a" else RT_C_FILE not in first)
     )
+    includes_b07 = shard is None or (B07_FILE in first if shard == "a" else B07_FILE not in first)
+    if includes_b07 != includes_rt_c:
+        raise RuntimeError("B07 and RT-C require the same isolated regression shard")
     if env.get("GITHUB_ACTIONS") == "true" and includes_rt_c:
         env.update(provision_rt_c_ci(env))
     nodes = run_tests("regression", arguments, env)
+    if includes_b07 and not B07_REQUIRED_NODES <= set(nodes):
+        raise RuntimeError("Regression evidence is missing mandatory B07 size or pilot nodes")
     if includes_rt_c and not RT_C_REQUIRED_NODES <= set(nodes):
         raise RuntimeError("Regression evidence is missing mandatory RT-C size or pilot nodes")
     t1 = [node for node in nodes if node.split("::", 1)[0] in T1_FILES]
@@ -422,10 +433,34 @@ def provision_rt_c_ci(env):
     ], text=True).strip()
     if not system.isdecimal():
         raise RuntimeError("Missing regression PostgreSQL system identity")
-    return provision_rt_c_databases(env, system, browser, port=5432, bootstrap_database="valora")
+    assets = build_b07_assets(env)
+    pairs = provision_exchange_pairs(env, system, browser, port=5432, bootstrap_database="valora")
+    return {**pairs, "VALORA_NCCQ_ASSETS": str(assets)}
 
 
-def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
+def build_b07_assets(env):
+    """Build the isolated browser entry before generating database credentials."""
+    frontend = BACKEND.parent / "frontend"
+    assets = Path(env["RUNNER_TEMP"]).resolve(strict=True) / "valora-b07-nccq"
+    assets.mkdir()
+    build_env = {k: env[k] for k in ("PATH", "HOME", "CI", "RUNNER_TEMP", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+                                     "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA") if k in env}
+    subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "ci"], cwd=frontend, env=build_env, check=True)
+    subprocess.run(["node", "node_modules/vite/bin/vite.js", "build", "--config",
+                    "tests/nccq/vite.config.ts", "--outDir", str(assets)], cwd=frontend, env=build_env, check=True)
+    if not (assets / "index.html").is_file():
+        raise RuntimeError("Missing isolated B07 browser entry")
+    return assets
+
+
+def provision_exchange_pairs(env, system, browser, *, port, bootstrap_database):
+    options = dict(port=port, bootstrap_database=bootstrap_database)
+    rt_c = provision_rt_c_databases(env, system, browser, **options)
+    b07 = provision_rt_c_databases(env, system, browser, b07=True, **options)
+    return {**rt_c, **b07}
+
+
+def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database, b07=False):
     """Bind each size to an independent database and role set on a verified service.
 
     The caller supplies the system identifier obtained from the disposable server,
@@ -435,6 +470,8 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
     if not system.isdecimal() or not 1024 < port <= 65535 or bootstrap_database not in {"postgres", "valora"}:
         raise RuntimeError("Invalid RT-C disposable service binding")
     hosted = env.get("GITHUB_ACTIONS") == "true"
+    prefix = "b07" if b07 else "rt_c"
+    marker_name = "B07" if b07 else "RT-C-THREE-SLOTS"
     location = dict(host="127.0.0.1", port=port, connect_timeout=5)
     bindings = {}
     credentials = {}
@@ -451,8 +488,8 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
                 or not address or (not hosted and address != "127.0.0.1")):
             raise RuntimeError("Loopback is not the verified regression PostgreSQL16 service")
         for size in RT_C_CASES:
-            database_name = f"valora_rt_c_synthetic_{size}"
-            roles = tuple(f"rt_c_{size}_{kind}" for kind in RT_C_ROLE_KINDS)
+            database_name = f"valora_{prefix}_synthetic_{size}"
+            roles = tuple(f"{prefix}_{size}_{kind}" for kind in RT_C_ROLE_KINDS)
             for role in roles:
                 password = secrets.token_hex(24)
                 credentials[f"VALORA_{role.upper()}_PASSWORD"] = password
@@ -465,7 +502,7 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
             admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
             admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
                 database, sql.SQL(", ").join(map(sql.Identifier, roles[1:]))))
-            marker = f"VALORA-252-RT-C-THREE-SLOTS/SYNTHETIC-ONLY/{system}/{size}"
+            marker = f"VALORA-252-{marker_name}/SYNTHETIC-ONLY/{system}/{size}"
             admin.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(database, sql.Literal(marker)))
             oid, = admin.execute("SELECT oid::int FROM pg_database WHERE datname=%s", (database_name,)).fetchone()
             bindings[str(size)] = dict(database=database_name, system=system, marker=marker, address=address,
@@ -474,18 +511,21 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
             for kind in RT_C_ROLE_KINDS:
                 for other_size in RT_C_CASES:
                     allowed, = admin.execute("SELECT has_database_privilege(%s, %s, 'CONNECT')",
-                                             (f"rt_c_{size}_{kind}", bindings[str(other_size)]["database"])).fetchone()
+                                             (f"{prefix}_{size}_{kind}", bindings[str(other_size)]["database"])).fetchone()
                     if allowed != (size == other_size):
                         raise RuntimeError("RT-C database role isolation failed")
 
     for size in RT_C_CASES:
         database_name = bindings[str(size)]["database"]
-        roles = tuple(f"rt_c_{size}_{kind}" for kind in RT_C_ROLE_KINDS)
+        roles = tuple(f"{prefix}_{size}_{kind}" for kind in RT_C_ROLE_KINDS)
         owner, app, *_ = roles
         password = credentials[f"VALORA_{owner.upper()}_PASSWORD"]
         migration = {**env, "POSTGRES_HOST": "127.0.0.1", "POSTGRES_PORT": str(port), "POSTGRES_DB": database_name,
                      "POSTGRES_USER": owner, "POSTGRES_PASSWORD": password}
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", B2_HEAD], env=migration, cwd=BACKEND, check=True)
+        if b07:
+            subprocess.run([sys.executable, "-m", "alembic", "upgrade", "b2252c0f0002"],
+                           env=migration, cwd=BACKEND, check=True)
         with psycopg.connect(**location, user=owner, dbname=database_name, password=password) as db:
             with db.cursor() as cursor:
                 grant_lane(cursor, "b1252c0f0001", roles=roles)
@@ -500,7 +540,16 @@ def provision_rt_c_databases(env, system, browser, *, port, bootstrap_database):
                 cursor.execute(sql.SQL(
                     "GRANT UPDATE ON document_storage_execution_states, document_revision_current_heads TO {}"
                 ).format(app_role))
-    key = "VALORA_RT_C_CI_BINDINGS" if hosted else "VALORA_RT_C_LOCAL_BINDINGS"
+                if b07:
+                    cursor.execute(sql.SQL(
+                        "GRANT SELECT, INSERT ON b07_reference_set, b07_reference_item TO {}"
+                    ).format(app_role))
+                    for table in ("b07_reference_set", "b07_reference_item"):
+                        cursor.execute("SELECT has_table_privilege(%s, %s, 'UPDATE,DELETE,TRUNCATE')", (app, table))
+                        if cursor.fetchone()[0]:
+                            raise RuntimeError("Unexpected B07 mutation privilege")
+    mode = "CI" if hosted else "LOCAL"
+    key = f"VALORA_{prefix.upper()}_{mode}_BINDINGS"
     return {key: json.dumps(bindings), "VALORA_RT_C_CHROMIUM": str(browser), **credentials}
 
 

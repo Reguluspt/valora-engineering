@@ -18,7 +18,7 @@ from app.modules.project_master_data.application.asset_review_authority import c
 from app.modules.project_master_data.models import Customer, OrganizationProfile, Project, User
 from app.modules.project_master_data.nccq_history_models import HISTORY_FACTS, NccqAdmission
 from app.modules.project_master_data.nccq_proposal_models import PROPOSAL_FACTS
-from tests.rt_b2_pg_lanes import B2, guarded_engine
+from tests.rt_b2_pg_lanes import B2, verify_b07_successor, guarded_engine
 from tests.test_rt_a3_migration_postgresql import _revision
 from tests.test_rt_b1_migration_postgresql import _ddl
 
@@ -104,8 +104,8 @@ def migrate(db, *, down=False):
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     revision = scripts.get_revision(B2)
-    assert scripts.get_heads() == [B2] and revision.down_revision == B1
-    assert len(list(scripts.walk_revisions())) == 67
+    verify_b07_successor(scripts)
+    assert revision.down_revision == B1
     direction = MigrationStep.downgrade_from_script if down else MigrationStep.upgrade_from_script
     with EnvironmentContext(config, scripts, fn=lambda *_: [direction(scripts.revision_map, revision)]) as env:
         env.configure(connection=db)
