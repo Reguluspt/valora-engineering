@@ -5,6 +5,8 @@ description: Validate direct Valora Dev delivery in the same Codex session or pr
 
 # Dev delivery
 
+[Apply P08–P09 and P13 to Dev assignment](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#before-implementation). Record USE, PARTIAL or NO with reason. Carry relevant skill requirements into the worker contract. Initiate eligible work without another prompt using the authorized V4.1 route. Check activation separately from certification. Preserve a single writer and the end-of-turn boundary.
+
 1. Apply [session bootstrap](../valora-session-bootstrap/SKILL.md) once per applicable decision checkpoint and validate [Definition of Ready](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#definition-of-ready-and-stage-contracts). Use the [Compact Task Contract](../../../docs/plan/VALORA_COMPACT_TASK_CONTRACT_TEMPLATE.md) for baseline/CI, risk, named authority, worktree, scope, acceptance, resource/Git permission and STOP. For docs/tooling, record tooling boundaries and N/A reasons for product-only clauses.
 2. Choose delivery under the [protocol](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states):
    - **Direct** in the same session. Use the accepted contract with model, reasoning, selection reason and escalation. Carry compact OpenViking policy. Record authority, contract version, recipient role, acknowledgement and observed execution. Use existing Issue/PR evidence when required.

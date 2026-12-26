@@ -126,6 +126,88 @@ PO-approved operating practice (15 Dec 2026): [Context-First receipt](https://gi
 
 **Continuity check.** Before delivering a handoff, verify the stable Playbook pointer, current TASK_STATE, active authority and any unincorporated material decisions/lessons are preserved. Until an approved amendment is certified in main, retain its exact receipt/pinned source reference as an applicable overlay. At the next matching action, retrieve the relevant clause/lesson and verify current applicability, not the entire history. No automatic memory capture, new learning framework, standalone experiment or governance task per lesson. Observe §19 metrics during normal delivery.
 
+### 3.2. Task start and decision stops
+
+Áp dụng P01–P13 cho từng task. Dùng báo cáo ngắn ngay trong lượt làm việc. Khi đã đủ quyền, tiếp tục sau báo cáo đầu việc mà không xin duyệt lại. Luôn giữ giới hạn của [CODEX §10.1](../../CODEX.md#101-responsibilities) và hợp đồng hiện hành.
+
+#### Before implementation
+
+**P07 — Báo cáo skill.** Sau bootstrap và trước triển khai, báo mục tiêu, phạm vi, rủi ro, baseline, quyền, tiêu chí nghiệm thu và điểm dừng. Với mỗi skill, nêu tên, mục đích, giai đoạn và tình trạng khả dụng. Phân biệt dự kiến dùng với đã đọc và áp dụng. Nêu thiếu hụt, cách xử lý và bước bị ảnh hưởng. Thông báo bổ sung trước khi dùng skill ngoài kế hoạch.
+
+**P13 — Chọn phương pháp Matt Pocock.** Đối chiếu bảng sau cho mọi task. Tự chọn, đọc và áp dụng skill phù hợp ở bước tương ứng. Ghi lý do cụ thể nếu bỏ qua một skill phù hợp hoặc không có skill phù hợp. Chỉ nạp tài liệu cần cho bước hiện tại. Áp dụng [quy tắc khả dụng và phương án thay thế](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#task-scoped-codex-skill-routing-po-decision-2026-11-03).
+
+| Khi thực hiện | Skill và kết quả cần có |
+| --- | --- |
+| Làm rõ yêu cầu, phản biện phương án | `grilling` để kiểm tra giả định còn mở, tránh hỏi lại điều đã chốt |
+| Chuẩn hóa thuật ngữ, bất biến nghiệp vụ hoặc ADR | `domain-modeling` để thống nhất khái niệm và ràng buộc |
+| Thiết kế hoặc thay đổi ranh giới module | `codebase-design` để kiểm tra giao diện, phụ thuộc và khả năng kiểm thử |
+| Nghiên cứu hoặc thử nghiệm | `research` để đối chiếu nguồn gốc, `prototype` để thử riêng một phương án khi cần |
+| Thêm tính năng, sửa lỗi, chống hồi quy | `tdd` để chứng minh hành vi trước và sau sửa. Khi điều tra lỗi dùng `diagnosing-bugs` để kiểm tra nguyên nhân |
+| Tự soát trước Local Saturation | `code-review` để so chuẩn dự án và yêu cầu. Nếu thiếu quyền chạy subagent, Codex tự soát hai mặt, ghi rõ phương pháp thay thế. Giữ review độc lập theo Gate |
+| Soạn nội dung PR | `pr` để trình bày thay đổi và kiểm chứng |
+| Viết tài liệu mà agent sử dụng hoặc sửa skill | `writing-for-agents` để làm rõ điều kiện áp dụng và đường dẫn |
+
+**P08 — Phân công.** Báo OpenCode `USE` khi giao phần Dev phù hợp, `PARTIAL` khi chia việc theo phạm vi, hoặc `NO` kèm lý do. Ghi phần Codex giữ, phần giao, model, quyền ghi và cách nghiệm thu. Codex chịu trách nhiệm kiến trúc, rủi ro cao, kiểm tra diff, Git và Gate. Ưu tiên script cho việc xác định sẵn. OpenCode Go mặc định dùng `opencode-go/deepseek-v4.1-flash` cho Dev. Chỉ dùng `opencode-go/hy4-flash` cho việc cơ học có tiêu chí rõ. Dùng bảng model [V4.1](VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md) và kiểm model thực tế.
+
+**P09 — Chủ động giao OpenCode.** Với USE hoặc PARTIAL đã được duyệt và đủ điều kiện, Codex chủ động giao một worker theo [V4.1 bước 2](VALORA_AGENT_OPERATING_PROTOCOL_V4_1.md#bước-2--giao-việc-và-kết-thúc-lượt). Không chờ PO nhắc lại. Kiểm tra quyền, model, quota, ngân sách và trạng thái cho phép của tuyến chạy. Gắn yêu cầu kỹ thuật từ skill vào hợp đồng, giới hạn tệp, tài nguyên, đầu ra, test, thời hạn và STOP. Không để hai bên cùng ghi một phạm vi.
+
+Chỉ tự động dispatch và wake khi đã xác minh chứng nhận và quyền bật cơ chế đó. [Chứng nhận #287](https://github.com/Reguluspt/valora-engineering/pull/287#issuecomment-7948527980) ghi Automation vẫn tắt tại mốc chứng nhận. Khi chưa đủ điều kiện, báo lý do, dùng tuyến được phép hoặc dừng phần phụ thuộc. Ghi checkpoint trước khi kết thúc lượt giao. Bộ điều phối được phép chỉ khởi chạy sau khi lượt giao kết thúc, ghi biên nhận khởi chạy thật và phiên native. Khi tiếp nhận, đối chiếu biên nhận, model, tệp, diff và kiểm thử. Codex giữ quyền quyết định Gate và giao review độc lập cho Antigravity theo thẩm quyền. Không suy ra đã chạy từ kế hoạch giao.
+
+#### Local PostgreSQL
+
+**P01 — Chạy bằng script độc lập.** Trước khi áp dụng chính thức quy trình thông báo, xác minh lượt thử có hộp thông báo hiển thị cho PO và đối chiếu với biên nhận. Khi được phép kiểm thử PostgreSQL local, kiểm tra lượt đang chờ trước khi chạy. Dùng script tồn tại sau khi lượt Codex kết thúc. Ưu tiên tuần tự nếu dùng chung tài nguyên hoặc có nguy cơ xung đột. Dùng dữ liệu tổng hợp và [quy tắc chứng minh PostgreSQL](../../.agents/skills/valora-postgresql-proof/SKILL.md). Script chờ tiến trình kết thúc bằng tín hiệu thoát. Không chạy trùng, đọc log liên tục, polling, vòng sleep hoặc tạo watcher.
+
+**P02 — Thông báo Windows.** Sau khi dọn tài nguyên của lượt chạy, script lưu biên nhận rồi hiện hộp thông báo cho PO cả khi lỗi. Hiện task, mã lượt, trạng thái và lời nhắc báo Codex. Phân biệt ba kết quả bằng chữ.
+
+- **Hoàn tất sơ bộ** khi tiến trình thành công và đủ bằng chứng dự kiến.
+- **Kiểm thử thất bại** khi có bằng chứng test thất bại.
+- **Lỗi hoặc thiếu bằng chứng** nếu không khởi chạy được, tiến trình bị gián đoạn, có test bắt buộc bị bỏ qua hoặc thiếu báo cáo. Nếu không thể hiển thị, lưu lỗi khi có thể và báo giới hạn ở lần tiếp nhận.
+
+**P03 — PO theo dõi.** Codex kiểm biên nhận khởi chạy một lần, lưu checkpoint, bàn giao PO rồi kết thúc lượt. Sau tín hiệu PO, kiểm một lần đúng lượt, mã thoát, hash, ca và pha, lỗi, skip và dọn tài nguyên. Khi chưa xong, trả trạng thái chờ cho PO. Thiếu chứng cứ thì ghi phần chưa xác minh, chỉ phân loại lỗi khi có căn cứ. Không tự chạy lại hay đánh thức Codex. Giữ luồng [GOV-01 cho CI và reviewer](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) riêng.
+
+**P04 — Checkpoint chạy dài.** Lưu task, mã lượt, HEAD/tree, hash tệp đang sửa và đầu vào, script, PID kèm thời điểm bắt đầu, danh tính tài nguyên, số ca và pha dự kiến, điều kiện đạt, đường dẫn log, báo cáo và biên nhận, người theo dõi, bước sau và STOP. Khi tiếp nhận lại, xác minh đúng lượt và trạng thái trước khi quyết định. Nếu PID bị tái sử dụng hoặc thiếu tín hiệu kết thúc, giữ nguyên bằng chứng và đối chiếu trước khi cấp lượt khác. Không ghi bí mật.
+
+#### Evidence and findings
+
+**P05 — Phân loại độc lập.** Giữ nguyên verdict và từng finding gốc. Gate Owner đối chiếu hợp đồng, mã nguồn và tác động, tái hiện cô lập khi khả thi. Tách phần đã quan sát khỏi giả thuyết. Ghi lý do, bằng chứng, giới hạn, phân loại và việc cần sửa theo [Gate checklist](../templates/VALORA_GATE_REVIEW_CHECKLIST.md). Reviewer PASS vẫn có thể dẫn đến PASS WITH REQUIRED FIXES. Chỉ Gate PASS khi không còn finding trọng yếu chưa xử lý và đủ các điều kiện khác.
+
+**P06 — Bằng chứng theo phiên bản.** Đối chiếu base, HEAD/tree, diff, manifest và hash nguồn, gói bằng chứng trước và sau review. Khi chưa commit, ghi cả hash tệp đang sửa. Phân biệt kiểm thử trực tiếp với kết quả đọc từ biên nhận. Đánh dấu ảnh, log, CI và review cũ là lịch sử. Khi đầu vào thay đổi, xác định kiểm tra cần làm lại. Đổi HEAD phải xác minh lại CI và review theo quy định.
+
+#### Decision stops
+
+Mỗi khi dừng để chờ PO quyết định, kể cả sau khi giao theo dõi, ghi ba mục sau vào báo cáo và checkpoint được phép. Với công việc đang chờ, nêu hành động kế tiếp có điều kiện.
+
+**P10 — Mức suy luận.** Đánh giá độ khó và rủi ro của bước kế tiếp. Đề xuất model, reasoning, lý do giữ, tăng hoặc giảm để PO điều chỉnh trước lượt sau. Tách cấu hình đề xuất khỏi cấu hình quan sát được. Ghi UNKNOWN nếu thiếu telemetry. Theo V4.1, dùng Sol Medium cho điều phối và kiểm tra thường, High cho thiết kế hoặc chẩn đoán khó, XHigh cho migration, quyền, giao dịch rủi ro cao và Gate chính thức. Giữ XHigh xuyên suốt cùng vấn đề rủi ro cao. Astra Medium/High chỉ khi có quyền riêng.
+
+**P11 — Sức chứa ngữ cảnh.** Chỉ báo tỷ lệ khi có số đo. Nếu thiếu, ghi UNKNOWN và đánh giá định tính. Xét số lần compact quan sát được, thay đổi phạm vi, mật độ quyết định, nguy cơ lẫn HEAD hoặc bằng chứng và khối lượng tài liệu cần đọc tiếp.
+
+| Context đã dùng | Hướng xử lý mặc định |
+| --- | --- |
+| Dưới 50% | Tiếp tục cùng task |
+| Từ 50% đến dưới 70% | Tiếp tục nếu cùng phạm vi và còn đủ chỗ |
+| Từ 70% đến 85% | Chuẩn bị bàn giao, cân nhắc phiên khác |
+| Trên 85% | Ưu tiên phiên mới trước phần việc lớn |
+
+**P12 — Chọn phiên.** Chọn một trong `CONTINUE_CURRENT_SESSION`, `PREPARE_HANDOFF`, `RECOMMEND_NEW_SESSION` và giải thích. Ưu tiên một UUID chính cho mỗi task. Đổi task hoặc áp lực ngữ cảnh gây rủi ro cụ thể thì đề xuất chuyển phiên. Tỷ lệ chỉ hỗ trợ quyết định. Không mở phiên chỉ để đổi reasoning. Khi đề xuất chuyển, lưu và kiểm lại hash, trạng thái, việc chờ, quyền, UUID và đích wake cũ nếu có. Cung cấp lệnh tiếp nhận kèm đường dẫn tuyệt đối và model/effort đề xuất. Nếu không thể lưu, báo rõ và bàn giao trong chat.
+
+#### Report templates
+
+```text
+TASK START — <task>
+Mục tiêu, phạm vi, rủi ro, baseline, quyền và PROJECT AUTHORITY READY
+Skill theo giai đoạn, mục đích, khả dụng, lựa chọn Matt Pocock và ngoại lệ
+Codex giữ phần nào, OpenCode USE | PARTIAL | NO, lý do, model và phạm vi
+Model và reasoning đề xuất, nghiệm thu, STOP
+
+TASK CHECKPOINT — <task>
+Đã xong, bằng chứng, phần chờ, blocker và trạng thái worker, CI, reviewer
+Checkpoint, đường dẫn và kết quả kiểm hash
+Bước kế, độ khó, rủi ro, model, reasoning, lý do và OpenCode
+Context đo được hoặc UNKNOWN, rủi ro, lựa chọn phiên và lý do
+Nếu chuyển phiên, dùng $valora-session-handoff tiếp nhận từ <đường dẫn tuyệt đối>
+Quyết định cần PO và STOP
+```
+
 ## 4. Forming a bounded task
 
 Do not issue a generic task such as “continue Valora”. A valid task has one coherent authority/capability outcome and a Compact Task Contract containing:
@@ -168,7 +250,7 @@ Apply [CODEX §10.1](../../CODEX.md#101-responsibilities) to each required indep
 
 ### Native reviewer permission preflight (PO decision 2026-12-02)
 
-Apply this lightweight check to both reviewer lanes. [PO authority and PM-A36 lesson](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7349178937); [PO simplification](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7414614639). Preserve equal autonomy and independent whole-candidate assessment.
+Apply this check to each independent reviewer required by [CODEX §10.3](../../CODEX.md#103-proportional-verification) and the active contract. Follow the [PO authority and PM-A36 lesson](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7349178937) and the [PO simplification](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7414614639). Preserve equal autonomy and independent whole-candidate assessment.
 
 - Confirm actual provider/version, exact model/effort and effective supported native permission route. Prefer native Auto or session/capability-scoped approval within task authority; verify representative routine review operations work without repeated Allow once requests. Configuration readback alone is insufficient.
 - Use assigned separate reviewer workspaces and the responsibility prompt below. No extra PM-imposed sandbox, ACL engineering, artificial tool restriction or negative canary. Honor native platform prerequisites, actual mandatory consent and existing access controls; never bypass consent, change global permissions or silently expand access. If a scoped route is unavailable, report the concrete limitation and supported alternative before a long approval loop.
@@ -188,14 +270,14 @@ Apply this checklist to the Antigravity reviewer under CODEX §10.1. The Reviewe
 1. Verify live task authority, exact frozen HEAD, effective authenticated AGY identity/version and model availability using the supported CLI or session route. Confirm the current default independent reviewer model and effective effort in [CODEX §10.1](../../CODEX.md#101-responsibilities), or an explicitly PO-approved task-specific override; use supported version selection/pinning where needed. Stop with `REVIEW_INCOMPLETE` if identity or required model cannot be verified. No silent model substitution.
 2. Provide complete relevant frozen source, authority, diff, manifest and indexed test evidence. Verify source/evidence integrity and use the assigned separate workspace and responsibility prompt above. Permit authorized disposable analysis/test artifacts without additional PM sandbox requirements.
 3. Apply the [Native reviewer permission preflight](#native-reviewer-permission-preflight-po-decision-2026-12-02). Prefer the supported native route that can run independently with effective scoped approval or Auto; ACP is an option when actually supported. Honor native prerequisites and consent; report a genuine limitation rather than silently reverting to a per-command approval loop.
-4. Dispatch one whole-candidate independent assessment against the exact HEAD with indexed evidence and the native verdict contract, without disclosing the other reviewer's findings or Developer conclusions. Let B choose authorized tools. Record accepted native dispatch, then hand monitoring to PO and end the turn; resume on PO notification under the operating protocol. Preserve any completed valid A report on the same HEAD.
+4. Dispatch one whole-candidate independent assessment against the exact HEAD with indexed evidence and the native verdict contract, without disclosing Developer conclusions or findings from any other reviewer. Let Antigravity choose authorized tools. Record accepted native dispatch, then hand monitoring to PO and end the turn. Resume on PO notification under the operating protocol. Preserve any other valid review on the same HEAD.
 5. Require a substantive, unedited native final. CLI exit 0 or `SUCCESS` with an empty response is `REVIEW_INCOMPLETE`, not PASS. Record actual access/permission failures, missing evidence, model/identity, manifest drift or integrity failures. Stop on unauthorized access or source mutation; escalate a real gap, not authorized tool use. No blind retries or silent model substitution.
 
 ### Selecting skills and QA methods
 
 1. Identify the question that needs a method and use the [protocol skill routing](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#task-scoped-codex-skill-routing-po-decision-2026-11-03). Record what was selected, discovered, used and verified. Keep optional advice subordinate to the design and engineering authority.
 2. Review the diff and map each acceptance item to observable evidence. For a UI change test relevant normal, loading, empty, error, permission, long-label, focus, overflow and viewport states. Compare screenshots taken in comparable states with the authorized design baseline. Record viewport, implementation HEAD/tree, fixture and console evidence. Mark an unobserved state explicitly.
-3. Use Software Workshop methods for the QA checklist, visual critique and finding consolidation in this workflow. Preserve each independently obtained final. Group findings about the same cause after collection, link both originals and disposition the cause once.
+3. Use Software Workshop methods for the QA checklist, visual critique and finding consolidation in this workflow. Preserve each independently obtained final. Group findings about the same cause after collection, link each original and disposition the cause once.
 4. If a check is blocked, record the observed blocker and the affected decision. Missing evidence stays pending or INCOMPLETE. Refer optional read-only delegation and cost decisions to the [protocol policy](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#model-subagent-and-cost-policy).
 
 ## 6. Dev/Codex handoff

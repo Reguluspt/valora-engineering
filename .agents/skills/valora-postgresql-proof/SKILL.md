@@ -5,6 +5,8 @@ description: Plan and verify PostgreSQL evidence for Valora locking, concurrency
 
 # PostgreSQL proof
 
+[For each local run apply P01–P04](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#local-postgresql). Check for an outstanding run. Use an independent script with a Windows completion, failure or missing-evidence dialog. Verify launch once, checkpoint and hand monitoring to PO. End the turn. On PO notification verify actual evidence once. No polling, duplicate run or automatic wake.
+
 Read live scoped implementation/authority after bootstrap. Where the gate requires PostgreSQL, use real PostgreSQL with recorded server version, command, exact HEAD and raw results. SQLite is not a substitute. Local PostgreSQL skips are not PASS; no required test may skip in CI.
 
 Choose proof that distinguishes correct behavior from the named failure:
