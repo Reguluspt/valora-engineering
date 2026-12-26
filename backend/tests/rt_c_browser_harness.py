@@ -48,12 +48,31 @@ PAGE = """<!doctype html>
 
 
 def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app, source_storage,
-                candidates, returns, retain, monkeypatch):
+                candidates, returns, retain, monkeypatch, *, pilots=(), document_ids=None, template_registry=None):
     browser = Path(os.environ["VALORA_RT_C_CHROMIUM"])
     assert browser.is_file()
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     suppliers = dict(source_storage=source_storage, candidate_store=candidates, return_store=returns)
     retained = {}
+    roster = {str(item.slot_id): item for item in pilots}
+
+    def selected(request):
+        if not roster:
+            return pilot
+        item = roster.get(request.query_params.get("slot"))
+        if item is None:
+            raise HTTPException(404)
+        return item
+
+    def scope():
+        return {"document_ids": tuple(document_ids), "template_registry": template_registry} if roster else {}
+
+    @api.get("/group")
+    def group(request: Request):
+        if not roster:
+            raise HTTPException(404)
+        return recovery.read_synthetic_group(open_app, request, pilots, **suppliers, **scope())
+
     lost_response = False
 
     @api.middleware("http")
@@ -71,18 +90,20 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
 
     @api.get("/exchange")
     def view(request: Request):
-        return recovery.read_synthetic_exchange(open_app, request, pilot, **suppliers)
+        return recovery.read_synthetic_exchange(open_app, request, selected(request), **suppliers, **scope())
 
     @api.get("/receipts/{command_id}")
     def receipt(request: Request, command_id: UUID):
-        return recovery.read_synthetic_receipt(open_app, request, pilot, command_id)
+        return recovery.read_synthetic_receipt(open_app, request, selected(request), command_id)
 
     @api.post("/commands")
     def submit(request: Request, command: Command):
         nonlocal lost_response
-        returned = retained.get("original") if isinstance(command, (exchange.AdmitActual, exchange.ConfirmActual)) else None
-        result = exchange.run_synthetic_exchange(open_app, request, pilot, command,
-                                                 retained_return=returned, **suppliers)
+        item = selected(request)
+        key = item.slot_id if roster else "original"
+        returned = retained.get(key) if isinstance(command, (exchange.AdmitActual, exchange.ConfirmActual)) else None
+        result = exchange.run_synthetic_exchange(open_app, request, item, command,
+                                                 retained_return=returned, **suppliers, **scope())
         if command.action == "ConfirmActual" and not lost_response:
             lost_response = True
             raise HTTPException(503, detail={"error_code": "synthetic_response_lost_after_commit"})
@@ -98,7 +119,13 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
     @api.post("/fixture-return/{sent_command_id}")
     def retain_original(request: Request, sent_command_id: UUID):
         fixture_authority(request)
-        sent = recovery.read_synthetic_receipt(open_app, request, pilot, sent_command_id)
+        item = selected(request)
+        sent = recovery.read_synthetic_receipt(open_app, request, item, sent_command_id)
+        if roster:
+            assert sent.stage == "RecordSent" and item.slot_id not in retained
+            retained[item.slot_id] = retain(item, sent.receipt_id)
+            document_ids.append(retained[item.slot_id].document_id)
+            return retained[item.slot_id]
         assert sent.stage == "RecordSent" and not retained
         retained["sent"] = sent.receipt_id
         retained["original"] = retain(sent.receipt_id)
@@ -107,6 +134,8 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
     @api.post("/fixture-advance")
     def advance(request: Request):
         fixture_authority(request)
+        if roster:
+            raise HTTPException(404)
         original = retained["original"]
         assert "replacement" not in retained
         retained["replacement"] = retain(retained["sent"], original.document_id)
@@ -114,7 +143,7 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
 
     @api.post("/withdraw")
     def withdraw(request: Request, command: recovery.WithdrawActual):
-        return recovery.withdraw_synthetic_actual(open_app, request, pilot, command)
+        return recovery.withdraw_synthetic_actual(open_app, request, selected(request), command)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         if os.name == "nt":
@@ -138,12 +167,19 @@ def run_browser(tmp_path, synthetic_request, pilot, token, line_count, open_app,
                           cookies=[{"name": name, "value": synthetic_request.cookies[name], "httpOnly": name == access}
                                    for name in (access, "XSRF-TOKEN")],
                           candidate=pilot.candidate.model_dump(mode="json"), token=token.model_dump(mode="json"))
+            if roster:
+                config["slots"] = [{"id": key, "candidate": item.candidate.model_dump(mode="json")}
+                                   for key, item in roster.items()]
             result = subprocess.run(["node", str(script)], input=json.dumps(config), encoding="utf-8",
-                                    capture_output=True, timeout=120, check=False)
+                                    capture_output=True, timeout=300 if roster else 120, check=False)
             assert result.returncode == 0, result.stderr
             proof = json.loads(result.stdout)
-            assert proof["rows"] == line_count and proof["confirmed_coverage"] == line_count
-            assert retained["original"].revision_id != retained["replacement"].revision_id
+            assert proof["rows"] == line_count
+            if roster:
+                assert proof["confirmed_coverage"] == 3 * line_count and len(retained) == 3
+            else:
+                assert proof["confirmed_coverage"] == line_count
+                assert retained["original"].revision_id != retained["replacement"].revision_id
             print(json.dumps(proof, sort_keys=True), flush=True)
             return proof
         finally:

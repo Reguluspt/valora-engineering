@@ -19,7 +19,8 @@ from app.modules.project_master_data.application.nccq_history_transactions impor
 from app.modules.project_master_data.application.nccq_transactions import ProposalLedger, resolve_proposal
 from app.modules.project_master_data.application.price_work_authority import declare_inputs, read_authority, unavailable
 from app.modules.project_master_data.application.rt_c_exchange import (
-    Action, NextAction, RevisionRef, SyntheticPilot, _journal, _next_action, _read_return, _read_revision, pending_document_ids,
+    Action, NextAction, RevisionRef, SyntheticPilot, _event, _check_approval, _check_command_id, _document_scope,
+    _journal, _next_action, _read_return, _read_revision, pending_document_ids,
 )
 from app.modules.project_master_data.application.supplier_group_authority import (
     _line_semantics, group_state, require_admission, supplier_catalog,
@@ -54,6 +55,7 @@ class ExchangeView(ClosedModel):
     current_lines: tuple[UUID, ...] = ()
     held_lines: tuple[UUID, ...] = ()
     can_withdraw: bool = False
+    holds: tuple[str, ...] = ()
     data_class: Literal["synthetic"] = "synthetic"
 
 
@@ -74,18 +76,23 @@ def _identity(db, request, pilot, *, required, exact=None, mutation=False):
     return actor
 
 
-def _readonly(db, request, pilot):
+def _readonly(db, request, pilot, *, start_transaction=True):
     connection = db.connection()
     require(db.get_bind().dialect.name == "postgresql", "nccq_postgresql_required")
-    connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    if start_transaction:
+        connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     return _identity(db, request, pilot, required=PROJECT_READ | {READ_PERMISSION})
+
+
+def _withdraw_schema(pilot):
+    return "rt-c-synthetic-withdrawal-v3" if pilot.source else WITHDRAW_SCHEMA
 
 
 def _history(db, pilot):
     chain = _journal(db, pilot)
     rows = db.scalars(select(AuditEvent).where(
         AuditEvent.organization_id == pilot.organization_id, AuditEvent.entity_id == pilot.project_id,
-        AuditEvent.event_name == WITHDRAW_EVENT,
+        AuditEvent.event_name == _event(pilot, WITHDRAW_EVENT),
     ).limit(2)).all()
     if not rows:
         return chain, None
@@ -98,7 +105,7 @@ def _history(db, pilot):
     require(row.actor_user_id == pilot.actor_user_id and row.entity_type == "Project"
             and row.command_name == "WithdrawActual" and row.correlation_id == payload.get("command_id")
             and all(row.correlation_id != fact["command_id"] for fact in chain)
-            and payload.get("schema") == WITHDRAW_SCHEMA and payload.get("stage") == row.command_name
+            and payload.get("schema") == _withdraw_schema(pilot) and payload.get("stage") == row.command_name
             and payload.get("receipt_id") == str(row.id) and payload.get("data_class") == "synthetic"
             and payload.get("confirmed_receipt_id") == confirmed["receipt_id"]
             and payload.get("predecessor_sha256") == confirmed["receipt_sha256"]
@@ -139,6 +146,9 @@ def _eligible_lines(db, pilot, basis, document_ids):
             and basis.get("recipient") == {"id": str(recipient.id), "name": recipient.legal_name}, "rt_c_recipient_changed")
     group = next((group for group in group_state(db, scope).groups if group.id == pilot.group_id), None)
     require(group is not None, "rt_c_selected_group_changed")
+    if getattr(pilot, "source", None):
+        expected = {row["line_id"] for row in pilot.source.selection()[0]["lines"]}
+        require({str(line_id) for line_id, _ in group.lines} == expected, "rt_c_selected_group_changed")
     slot = next((slot for slot in group.slots if slot.id == pilot.slot_id), None)
     issuer = supplier_catalog(db, pilot.organization_id).issuers.get(pilot.supplier_id)
     require(slot is not None and issuer is not None and slot.issuer.digest == issuer.digest,
@@ -165,78 +175,124 @@ def _eligible_lines(db, pilot, basis, document_ids):
 
 
 def read_synthetic_exchange(session_factory, request, pilot: SyntheticPilot, *,
-                            source_storage, candidate_store, return_store=None) -> ExchangeView:
-    require(candidate_store.provider_kind in {"local", "fake"}, "rt_c_synthetic_scope")
+                            source_storage, candidate_store, return_store=None, document_ids=(),
+                            template_registry=None) -> ExchangeView:
     with session_factory() as db, db.begin(), db.no_autoflush:
-        actor = _readonly(db, request, pilot)
-        chain, withdrawal = _history(db, pilot)
-        if withdrawal:
-            return ExchangeView(stage="WithdrawActual", next_action="EXCHANGE_WITHDRAWN")
-        stage = chain[-1]["stage"] if chain else None
-        scope = pilot.organization_id, pilot.project_id
+        return _exchange_view(db, request, pilot, source_storage, candidate_store, return_store, document_ids,
+                              template_registry)
+
+
+class GroupCoverage(ClosedModel):
+    group_id: UUID
+    expected_coverage: int
+    actual_coverage: int
+    complete: bool
+    slots: dict[UUID, ExchangeView]
+
+
+def read_synthetic_group(session_factory, request, pilots, *, source_storage, candidate_store,
+                         return_store, document_ids, template_registry) -> GroupCoverage:
+    """One read-only snapshot for all three slots, with no cross-revision aggregation."""
+    require(len(pilots) == 3 and all(pilot.source for pilot in pilots), "rt_c_group_scope")
+    first = pilots[0]
+    case, _, _ = first.source.selection()
+    expected = {(row["slot_id"], row["supplier_id"], row["template_version_id"]) for row in case["slots"]}
+    observed = {(str(p.slot_id), str(p.supplier_id), str(p.template_version_id)) for p in pilots}
+    require(observed == expected and len({p.candidate.document_id for p in pilots}) == 3
+            and all((p.organization_id, p.project_id, p.actor_user_id, p.group_id, p.workbench_session_id,
+                     p.source.case_id, p.source.slot_id) ==
+                    (first.organization_id, first.project_id, first.actor_user_id, first.group_id,
+                     first.workbench_session_id, first.source.case_id, p.slot_id) for p in pilots),
+            "rt_c_group_scope")
+    with session_factory() as db, db.begin(), db.no_autoflush:
+        views = {p.slot_id: _exchange_view(db, request, p, source_storage, candidate_store, return_store,
+                                           document_ids, template_registry, start_transaction=index == 0)
+                 for index, p in enumerate(pilots)}
+        count = sum(view.actual_coverage for view in views.values())
+        expected_count = len(case["lines"]) * len(expected)
+        return GroupCoverage(group_id=first.group_id, expected_coverage=expected_count, actual_coverage=count,
+                             complete=count == expected_count, slots=views)
+
+
+def _exchange_view(db, request, pilot, source_storage, candidate_store, return_store, document_ids, template_registry, *,
+                   start_transaction=True):
+    require(candidate_store.provider_kind in {"local", "fake"}, "rt_c_synthetic_scope")
+    actor = _readonly(db, request, pilot, start_transaction=start_transaction)
+    chain, withdrawal = _history(db, pilot)
+    if withdrawal:
+        return ExchangeView(stage="WithdrawActual", next_action="EXCHANGE_WITHDRAWN")
+    stage = chain[-1]["stage"] if chain else None
+    scope = pilot.organization_id, pilot.project_id
+    try:
+        require_admission(db, scope)
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+        return ExchangeView(stage=stage, next_action="REVIEW_SLOT")
+    active_roles = {role for _, role, active, revoked in actor.grants if active and revoked is None}
+    permissions = {code for role, codes in actor.roles if role in active_roles for code in codes}
+    can_withdraw = stage == "ConfirmActual" and (PROJECT_EDIT | {WITHDRAW_PERMISSION}) <= permissions
+    try:
+        expected = chain[0]["basis"]["candidate"]["template_snapshot_sha256"] if pilot.source and chain else None
+        _check_approval(pilot, template_registry, expected)
+        _, candidate_custody = _read_revision(
+            db, pilot, pilot.candidate, candidate_store, document_type=DOCQ_DOCUMENT_TYPE,
+            profile=DOCQ_STORAGE_PROFILE_ID, container=DOCQ_CONTAINER_NAME, max_bytes=32_000_000, locked=False,
+        )
+        if chain:
+            require(candidate_custody == chain[0]["basis"]["candidate"]["custody"], "rt_c_candidate_custody_changed")
+    except HTTPException as error:
+        if error.status_code not in (404, 409, 503):
+            raise
+        return ExchangeView(stage=stage, next_action="REVIEW_CANDIDATE_CUSTODY", can_withdraw=can_withdraw)
+    document_ids = _document_scope(pilot, document_ids)
+    if stage == "RecordSent" and not pilot.source:
         try:
-            require_admission(db, scope)
+            document_ids = pending_document_ids(db, pilot)
         except HTTPException as error:
             if error.status_code != 409:
                 raise
             return ExchangeView(stage=stage, next_action="REVIEW_SLOT")
-        active_roles = {role for _, role, active, revoked in actor.grants if active and revoked is None}
-        permissions = {code for role, codes in actor.roles if role in active_roles for code in codes}
-        can_withdraw = stage == "ConfirmActual" and (PROJECT_EDIT | {WITHDRAW_PERMISSION}) <= permissions
+    if len(chain) >= 3:
+        returned = _return_ref(chain[2])
+        if pilot.source:
+            require(returned.document_id in document_ids, "rt_c_synthetic_scope")
+        else:
+            document_ids = tuple(sorted((*document_ids, returned.document_id)))
+        saved = chain[2]["returned"]
         try:
-            _, candidate_custody = _read_revision(
-                db, pilot, pilot.candidate, candidate_store, document_type=DOCQ_DOCUMENT_TYPE,
-                profile=DOCQ_STORAGE_PROFILE_ID, container=DOCQ_CONTAINER_NAME, max_bytes=32_000_000, locked=False,
-            )
-            if chain:
-                require(candidate_custody == chain[0]["basis"]["candidate"]["custody"], "rt_c_candidate_custody_changed")
+            require(return_store is not None and return_store.provider_kind in {"fake", "local"}, "rt_c_return_store_required")
+            units = {line["line_id"]: line["unit"] for line in saved["quotation"]["lines"]}
+            require(_read_return(db, pilot, returned, return_store, chain[1], units, locked=False) == saved,
+                    "rt_c_return_changed")
         except HTTPException as error:
             if error.status_code not in (409, 503):
                 raise
-            return ExchangeView(stage=stage, next_action="REVIEW_CANDIDATE_CUSTODY", can_withdraw=can_withdraw)
-        document_ids = (pilot.candidate.document_id,)
-        if stage == "RecordSent":
-            try:
-                document_ids = pending_document_ids(db, pilot)
-            except HTTPException as error:
-                if error.status_code != 409:
-                    raise
-                return ExchangeView(stage=stage, next_action="REVIEW_SLOT")
-        if len(chain) >= 3:
-            returned = _return_ref(chain[2])
-            document_ids = tuple(sorted((*document_ids, returned.document_id)))
-            saved = chain[2]["returned"]
-            try:
-                require(return_store is not None and return_store.provider_kind in {"fake", "local"}, "rt_c_return_store_required")
-                units = {line["line_id"]: line["unit"] for line in saved["quotation"]["lines"]}
-                require(_read_return(db, pilot, returned, return_store, chain[1], units, locked=False) == saved,
-                        "rt_c_return_changed")
-            except HTTPException as error:
-                if error.status_code not in (409, 503):
-                    raise
-                return ExchangeView(stage=stage, next_action="REVIEW_RETURN_CUSTODY", can_withdraw=can_withdraw)
-        if stage == "ConfirmActual":
-            basis = chain[-1]["basis"]
-            try:
-                require("actual_dependencies" in basis, "rt_c_current_proof_required")
-                current, held = _eligible_lines(db, pilot, basis, document_ids)
-            except HTTPException as error:
-                if error.status_code != 409:
-                    raise
-                return ExchangeView(stage=stage, next_action="REVIEW_SLOT", can_withdraw=can_withdraw)
-            return ExchangeView(stage=stage, actual_coverage=len(current), current_lines=current, held_lines=held,
-                                next_action="REVIEW_LINE_DEPENDENCIES" if held else "REVIEW_GROUP_COVERAGE",
-                                can_withdraw=can_withdraw)
+            return ExchangeView(stage=stage, next_action="REVIEW_RETURN_CUSTODY", can_withdraw=can_withdraw)
+        if saved.get("holds"):
+            return ExchangeView(stage=stage, next_action="REVIEW_SLOT", holds=tuple(saved["holds"]))
+    if stage == "ConfirmActual":
+        basis = chain[-1]["basis"]
         try:
-            authority = resolve_proposal(db, request, pilot.project_id, actor, source_storage, document_ids=document_ids)
-            current = quote_data_snapshot(db, actor, authority, pilot.group_id, pilot.slot_id)
+            require("actual_dependencies" in basis, "rt_c_current_proof_required")
+            current, held = _eligible_lines(db, pilot, basis, document_ids)
         except HTTPException as error:
             if error.status_code != 409:
                 raise
-            return ExchangeView(stage=stage, next_action="REFRESH_WORK_PROOF")
-        if chain and current["snapshot_sha256"] != chain[0]["basis"]["candidate"]["snapshot_sha256"]:
-            return ExchangeView(stage=stage, next_action="REGENERATE_CANDIDATE")
-        return ExchangeView(stage=stage, next_action=_next_action(len(chain) - 1) if chain else "AcceptDocumentRevision")
+            return ExchangeView(stage=stage, next_action="REVIEW_SLOT", can_withdraw=can_withdraw)
+        return ExchangeView(stage=stage, actual_coverage=len(current), current_lines=current, held_lines=held,
+                            next_action="REVIEW_LINE_DEPENDENCIES" if held else "REVIEW_GROUP_COVERAGE",
+                            can_withdraw=can_withdraw)
+    try:
+        authority = resolve_proposal(db, request, pilot.project_id, actor, source_storage, document_ids=document_ids)
+        current = quote_data_snapshot(db, actor, authority, pilot.group_id, pilot.slot_id)
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+        return ExchangeView(stage=stage, next_action="REFRESH_WORK_PROOF")
+    if chain and current["snapshot_sha256"] != chain[0]["basis"]["candidate"]["snapshot_sha256"]:
+        return ExchangeView(stage=stage, next_action="REGENERATE_CANDIDATE")
+    return ExchangeView(stage=stage, next_action=_next_action(len(chain) - 1) if chain else "AcceptDocumentRevision")
 
 
 def withdraw_synthetic_actual(session_factory, request, pilot: SyntheticPilot, command: WithdrawActual) -> HistoricalReceipt:
@@ -264,15 +320,16 @@ def withdraw_synthetic_actual(session_factory, request, pilot: SyntheticPilot, c
                 require(prior.get("request_sha256") == request_sha256, "rt_c_command_conflict")
                 return _historical(prior)
             require(all(fact["command_id"] != str(command.command_id) for fact in chain), "rt_c_command_conflict")
+            _check_command_id(db, pilot, command.command_id)
             ledger = ProposalLedger(db, audit_only=True)
             receipt_id = uuid4()
-            payload = {"schema": WITHDRAW_SCHEMA, "receipt_id": str(receipt_id), "stage": "WithdrawActual",
+            payload = {"schema": _withdraw_schema(pilot), "receipt_id": str(receipt_id), "stage": "WithdrawActual",
                        "command_id": str(command.command_id), "request_sha256": request_sha256, "data_class": "synthetic",
                        "confirmed_receipt_id": str(command.confirmed_receipt_id), "predecessor_sha256": chain[-1]["receipt_sha256"]}
             payload["receipt_sha256"] = canonical_digest(payload)
             ledger.insert(AuditEvent(
                 id=receipt_id, organization_id=scope[0], actor_user_id=actor.actor_user_id, entity_id=scope[1],
-                entity_type="Project", event_name=WITHDRAW_EVENT, command_name="WithdrawActual",
+                entity_type="Project", event_name=_event(pilot, WITHDRAW_EVENT), command_name="WithdrawActual",
                 correlation_id=str(command.command_id), payload=payload, created_at=utc_now(),
             ))
             db.flush()
