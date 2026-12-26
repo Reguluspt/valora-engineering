@@ -14,7 +14,7 @@ from app.modules.project_master_data.supplier_group_models import GROUP_FACTS
 from app.modules.project_master_data.supplier_group_schemas import COHORT
 from tests import test_rt_a2_cutover_postgresql as a2
 from tests.rt_b1_pg_lanes import A3, B1, lane
-from tests.rt_b2_pg_lanes import B2, verify_predecessor_prefix
+from tests.rt_b2_pg_lanes import B2, verify_b07_successor, verify_predecessor_prefix
 from tests.test_rt_a2_cutover_postgresql import roles as _roles
 from tests.test_rt_a3_migration_postgresql import _assert_legacy_receipt, _legacy_receipt, _revision
 
@@ -29,8 +29,9 @@ def _step(db, *, down=False):
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     candidate = scripts.get_revision(B1)
-    assert scripts.get_heads() == [B2] and scripts.get_revision(B2).down_revision == B1
-    assert candidate.down_revision == A3 and len(list(scripts.walk_revisions())) == 67
+    verify_b07_successor(scripts)
+    assert scripts.get_revision(B2).down_revision == B1
+    assert candidate.down_revision == A3
     step = MigrationStep.downgrade_from_script if down else MigrationStep.upgrade_from_script
     with EnvironmentContext(config, scripts, fn=lambda *_: [step(scripts.revision_map, candidate)]) as env:
         env.configure(connection=db)

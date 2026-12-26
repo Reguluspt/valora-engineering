@@ -129,12 +129,12 @@ def prepare_v3(local_roles, tmp_path, monkeypatch, line_count, exercise):
 
 def b07_roles(line_count):
     """Authenticate every checkout against the exact size-specific database and role."""
-    binding = rt_c_binding(line_count)
+    binding = rt_c_binding(line_count, b07=True)
     assert os.environ.get("VALORA_RT_C_CHROMIUM"), "Full CI must exercise Chromium on both RT-C sizes"
     engines = []
     try:
         for kind in ("migrator", "app", "admission"):
-            role = f"rt_c_{line_count}_{kind}"
+            role = f"b07_{line_count}_{kind}"
             url = URL.create("postgresql+psycopg", host="127.0.0.1", port=binding["port"],
                              database=binding["database"], username=role,
                              password=os.environ[f"VALORA_{role.upper()}_PASSWORD"])

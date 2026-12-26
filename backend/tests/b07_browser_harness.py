@@ -28,8 +28,8 @@ def run_confirmation(tmp_path, monkeypatch, synthetic_request, pilot, cmd, sent,
     assert browser.is_file()
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     submissions = []
-    root = Path(__file__).resolve().parents[2]
-    bundle = root.parent / "runtime" / "ui"
+    bundle = Path(os.environ["VALORA_NCCQ_ASSETS"])
+    assert bundle.is_absolute() and (bundle / "index.html").is_file()
     api.mount("/_nccq", StaticFiles(directory=bundle, html=True))
 
     @api.middleware("http")

@@ -79,8 +79,7 @@ def probe_interleaving(roles, open_app, pilot, command, save):
 @pytest.mark.parametrize("line_count", [3, 150])
 @pytest.mark.parametrize("version", [1, 3])
 def test_b07(tmp_path, monkeypatch, line_count, version):
-    if not os.environ.get("VALORA_RT_C_LOCAL_BINDINGS"):
-        pytest.skip("Requires isolated local B07 schema and app ACL")
+    assert "VALORA_B07_CI_BINDINGS" in os.environ or "VALORA_B07_LOCAL_BINDINGS" in os.environ
 
     def exercise(pilots, token, target, open_app, request, files, candidates, returns, ids, registry, case, snapshot):
         grant(roles[0], pilots[0])
@@ -162,11 +161,8 @@ def test_b07(tmp_path, monkeypatch, line_count, version):
                         assert len(exchange._journal(db, pilot)) == 3
                         assert not db.scalar(select(ReferenceSet.id).filter_by(project_id=pilot.project_id))
                         assert not db.scalar(select(ReferenceItem.line_id).filter_by(project_id=pilot.project_id))
-            if os.environ.get("B07_BROWSER") == "1":
-                from tests.b07_browser_harness import run_confirmation
-                cmd = run_confirmation(tmp_path, monkeypatch, request, pilot, cmd, sent, prices, open_app, stores, destination_id)
-            else:
-                assert save()["status"] == "CONFIRMED"
+            from tests.b07_browser_harness import run_confirmation
+            cmd = run_confirmation(tmp_path, monkeypatch, request, pilot, cmd, sent, prices, open_app, stores, destination_id)
             assert save()["status"] == "REPLAYED"
             assert save(cmd.model_copy(update={"command_id": uuid4()}))["status"] == "ALREADY_CONFIRMED"
             with pytest.raises(HTTPException, match="b07_conflict"):
@@ -190,6 +186,5 @@ def test_b07(tmp_path, monkeypatch, line_count, version):
 
     with contextmanager(b07_roles)(line_count) as roles:
         with roles[1].connect() as conn:
-            if not conn.scalar(text("SELECT to_regclass('b07_reference_item')")):
-                pytest.skip("B07 migration not provisioned")
+            assert conn.scalar(text("SELECT to_regclass('b07_reference_item')"))
         (prepare_v3 if version == 3 else prepare_v1)(roles, tmp_path, monkeypatch, line_count, exercise)

@@ -59,27 +59,31 @@ def local_roles(request):
             engine.dispose()
 
 
-def rt_c_binding(line_count):
+def rt_c_binding(line_count, *, b07=False):
     """Select one size from the exact runner-owned pair of database bindings."""
-    local = "VALORA_RT_C_LOCAL_BINDINGS" in os.environ
+    prefix = "B07" if b07 else "RT_C"
+    marker = "B07" if b07 else "RT-C-THREE-SLOTS"
+    local_key = f"VALORA_{prefix}_LOCAL_BINDINGS"
+    ci_key = f"VALORA_{prefix}_CI_BINDINGS"
+    local = local_key in os.environ
     if local:
-        assert os.environ.get("GITHUB_ACTIONS") != "true" and "VALORA_RT_C_CI_BINDINGS" not in os.environ
+        assert os.environ.get("GITHUB_ACTIONS") != "true" and ci_key not in os.environ
     else:
         assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("CI") == "true"
-    bindings = json.loads(os.environ["VALORA_RT_C_LOCAL_BINDINGS" if local else "VALORA_RT_C_CI_BINDINGS"])
+    bindings = json.loads(os.environ[local_key if local else ci_key])
     assert set(bindings) == {"3", "150"} and line_count in (3, 150)
     assert len({binding["oid"] for binding in bindings.values()}) == 2
     assert len({tuple(binding[key] for key in ("address", "port", "system", "started"))
                 for binding in bindings.values()}) == 1
     for size, binding in bindings.items():
-        assert binding["database"] == f"valora_rt_c_synthetic_{size}" and binding["line_count"] == int(size)
+        assert binding["database"] == f"valora_{prefix.lower()}_synthetic_{size}" and binding["line_count"] == int(size)
         assert binding["address"] and binding["system"].isdecimal()
         if local:
             assert binding["address"] == "127.0.0.1"
             assert 1024 < binding["port"] <= 65535
         else:
             assert binding["port"] == 5432
-        assert binding["marker"] == f"VALORA-252-RT-C-THREE-SLOTS/SYNTHETIC-ONLY/{binding['system']}/{size}"
+        assert binding["marker"] == f"VALORA-252-{marker}/SYNTHETIC-ONLY/{binding['system']}/{size}"
     return bindings[str(line_count)]
 
 
