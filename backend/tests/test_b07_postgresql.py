@@ -3,11 +3,16 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import os
+from pathlib import Path
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.runtime.environment import EnvironmentContext
+from alembic.runtime.migration import MigrationStep
+from alembic.script import ScriptDirectory
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import event, select, text
+from sqlalchemy import event, inspect, select, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from app.modules.document_workspace.models import DocumentRevisionCurrentHead
 from sqlalchemy.orm import Session
@@ -127,6 +132,64 @@ def probe_interleaving(roles, open_app, pilot, command, save):
     with open_app() as observer:
         assert len(exchange._journal(observer, pilot)) == 3
         assert not observer.scalar(select(ReferenceItem.line_id).filter_by(project_id=pilot.project_id))
+
+
+def _migration_step(db, *, down):
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    scripts = ScriptDirectory.from_config(config)
+    revision = scripts.get_revision("b2252c0f0002")
+    assert revision.down_revision == "b2252c0f0001"
+    step = MigrationStep.downgrade_from_script if down else MigrationStep.upgrade_from_script
+    with EnvironmentContext(config, scripts, fn=lambda *_: [step(scripts.revision_map, revision)]) as env:
+        env.configure(connection=db)
+        env.run_migrations()
+
+
+def _check_migration(owner, line_count, *, after_write):
+    # Only the guarded disposable migrator connection can enter this rollback-only proof.
+    with owner.connect() as db:
+        version = text("SELECT version_num FROM public.alembic_version")
+        counts = text("SELECT (SELECT count(*) FROM public.b07_reference_set), "
+                      "(SELECT count(*) FROM public.b07_reference_item)")
+        before = db.execute(counts).one()
+        if after_write:
+            assert min(before) > 0
+        if any(before):
+            with pytest.raises(RuntimeError, match="B07 retains history"):
+                _migration_step(db, down=True)
+            assert db.execute(counts).one() == before
+            assert db.scalar(version) == "b2252c0f0002"
+            print("B07 populated downgrade refused, history retained", flush=True)
+            return
+
+        with pytest.raises(RuntimeError, match="Unexpected B07 grants"):
+            _migration_step(db, down=True)
+        assert line_count in (3, 150)
+        db.exec_driver_sql("REVOKE SELECT, INSERT ON public.b07_reference_set, "
+                           f"public.b07_reference_item FROM b07_{line_count}_app")
+        with db.begin_nested() as drift:
+            db.exec_driver_sql("ALTER TABLE public.b07_reference_item ADD COLUMN unexpected text")
+            with pytest.raises(RuntimeError, match="Unexpected B07 catalog"):
+                _migration_step(db, down=True)
+            drift.rollback()
+        _migration_step(db, down=True)
+        assert db.scalar(version) == "b2252c0f0001"
+        for model in (ReferenceSet, ReferenceItem):
+            assert not inspect(db).has_table(model.__tablename__, schema="public")
+        _migration_step(db, down=False)
+        assert db.scalar(version) == "b2252c0f0002"
+        assert db.execute(counts).one() == before
+        for model in (ReferenceSet, ReferenceItem):
+            name = model.__tablename__
+            columns = inspect(db).get_columns(name, schema="public")
+            assert {c["name"]: c["nullable"] for c in columns} == {
+                c.name: c.nullable for c in model.__table__.columns
+            }
+            assert inspect(db).get_pk_constraint(name)["constrained_columns"] == [
+                c.name for c in model.__table__.primary_key
+            ]
+        print("B07 ACL and drift refusal, empty downgrade and upgrade PASS", flush=True)
 
 
 @pytest.mark.parametrize("line_count", [3, 150])
@@ -312,4 +375,6 @@ def test_b07(tmp_path, monkeypatch, line_count, version):
     with contextmanager(b07_roles)(line_count) as roles:
         with roles[1].connect() as conn:
             assert conn.scalar(text("SELECT to_regclass('b07_reference_item')"))
+        _check_migration(roles[0], line_count, after_write=False)
         (prepare_v3 if version == 3 else prepare_v1)(roles, tmp_path, monkeypatch, line_count, exercise)
+        _check_migration(roles[0], line_count, after_write=True)

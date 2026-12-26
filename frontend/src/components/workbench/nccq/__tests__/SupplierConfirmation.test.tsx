@@ -36,6 +36,39 @@ it("retains a single submission and checks its receipt after a lost response", a
   expect(control.receipt).toEqual(receipt);
 });
 
+it.each([401, 403])("keeps the original submission after lookup returns %i", async status => {
+  vi.stubGlobal("crypto", webcrypto);
+  const sheet: SupplierSheet = { name: "A", scope: ["slot"], writable: true, fields: {},
+    lines: [{ id: "1", name: "A", price: "15" }] };
+  const receipt = { receipt_id: "saved", withdrawn: false, line_count: 1 };
+  const api = {
+    confirm: vi.fn().mockRejectedValueOnce(new Error("503")).mockResolvedValue(receipt),
+    lookup: vi.fn().mockRejectedValueOnce(Object.assign(new Error(String(status)), { name: "Rejected" }))
+      .mockResolvedValue(status === 401 ? receipt : null),
+    references: vi.fn(),
+  };
+  let control!: ReturnType<typeof useSupplierConfirmation>;
+  function Test() {
+    control = useSupplierConfirmation(sheet, api);
+    return null;
+  }
+  await act(async () => { create(<Test />); });
+  await act(async () => control.edit("1", "20"));
+  await act(async () => control.submit());
+  const original = api.confirm.mock.calls[0][0];
+  await act(async () => control.submit());
+  expect(control.pending).toBe(original);
+  expect(control.changes).toEqual({ "1": "20" });
+  expect(control.notice).toContain("biên nhận");
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  await act(async () => control.submit());
+  expect(api.lookup.mock.calls).toEqual([[original.command_id], [original.command_id]]);
+  expect(api.confirm).toHaveBeenCalledTimes(status === 401 ? 1 : 2);
+  if (status === 403) expect(api.confirm.mock.calls[1][0]).toBe(original);
+  expect(control.receipt).toEqual(receipt);
+  expect(control.pending).toBeUndefined();
+});
+
 it("keeps an edit with its supplier through a rejection and slot reorder", async () => {
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });

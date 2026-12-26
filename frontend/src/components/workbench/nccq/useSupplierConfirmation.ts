@@ -41,7 +41,16 @@ export function useSupplierConfirmation(sheet: SupplierSheet, api: SupplierTrans
         expected_grid_sha256: await gridHash(sheet.scope, prices),
         edits: Object.keys(changes).map(line_id => ({ line_id, unit_price_vnd: prices[line_id] })) };
       setPending(body);
-      const prior = pending ? await api.lookup(String(body.command_id)) : null;
+      let prior: Receipt | null = null;
+      if (pending) {
+        try {
+          prior = await api.lookup(String(body.command_id));
+        } catch {
+          // A rejected lookup says nothing about whether the original write committed.
+          setNotice("Chưa tra được biên nhận. Kiểm tra quyền truy cập rồi thử lại.");
+          return;
+        }
+      }
       const saved = prior ?? await api.confirm(body);
       setReceipt(saved);
       setPending(undefined);
