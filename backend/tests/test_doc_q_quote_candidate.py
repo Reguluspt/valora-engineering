@@ -989,6 +989,11 @@ V3_EXPECTED_QUANTITY_DISPLAY = {
 }
 
 
+def read_v3_manifest_bytes():
+    """Read the checked-in fixture with its canonical LF line endings."""
+    return V3_MANIFEST.read_bytes().replace(b"\r\n", b"\n")
+
+
 @pytest.mark.parametrize("token", ["1e3", "1,25", "1.0000000000000000001", 0.5, "NaN", "Infinity", "0",
                                     " 1", "1 ", "01", "1.0", "1.", ".5", "+1", "-1", "0.0", "1_000",
                                     "1000000000000000000", 1, True, None])
@@ -1013,7 +1018,7 @@ def test_v3_exact_products_and_total():
 def test_v3_six_documents_and_exact_values(case_id):
     from docx import Document
 
-    raw = V3_MANIFEST.read_bytes()
+    raw = read_v3_manifest_bytes()
     manifest = json.loads(raw)
     case = next(item for item in manifest["cases"] if item["case_id"] == case_id)
     companies = {company["supplier_id"]: company for company in manifest["companies"]}

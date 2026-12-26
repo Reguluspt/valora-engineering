@@ -70,10 +70,10 @@ def test_v3_preserve_return_discrepancies(case_index, slot_index, change, hold):
 
     from app.modules.project_master_data.application import doc_q_commands as docq
     from app.modules.project_master_data.application import rt_c_exchange as exchange
-    from tests.test_doc_q_quote_candidate import V3_MANIFEST
+    from tests.test_doc_q_quote_candidate import read_v3_manifest_bytes
     from tests.test_rt_c_exchange_postgresql import _v3_return
 
-    content = V3_MANIFEST.read_bytes()
+    content = read_v3_manifest_bytes()
     case = json.loads(content)["cases"][case_index]
     slot = case["slots"][slot_index]
     pilot = SimpleNamespace(source=docq.SyntheticSource(content, case["case_id"], UUID(slot["slot_id"])))

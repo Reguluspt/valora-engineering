@@ -549,12 +549,12 @@ def _v3_return(slot, lines, sent_id):
 
 @pytest.mark.parametrize("line_count", [3, 150])
 def test_v3_three_slots(local_roles, tmp_path, monkeypatch, line_count):
-    from tests.test_doc_q_quote_candidate import V3_FIXTURES, V3_MANIFEST
+    from tests.test_doc_q_quote_candidate import V3_FIXTURES, read_v3_manifest_bytes
 
     # Both cases deliberately use the same supplier UUIDs and different tenants.
     # local_roles binds each size to its own verified database before seeding.
     monkeypatch.setattr(auth.settings, "backend_cors_origins", ORIGIN)
-    raw = V3_MANIFEST.read_bytes()
+    raw = read_v3_manifest_bytes()
     case = next(row for row in json.loads(raw)["cases"] if row["case_id"] == f"anon-{line_count}")
     with Session(local_roles[1]) as witness:
         from app.modules.project_master_data.models import Supplier
