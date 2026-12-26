@@ -3,6 +3,8 @@ import { Badge, Button, Card, CardHeader, Spinner, Tab, TabList, ToggleButton } 
 import { MessageBar } from "../../ui/MessageBar";
 import { NccqGrid } from "./NccqGrid";
 import { useNccqPreparation, type NccqTransport } from "./useNccqPreparation";
+import { SupplierConfirmation } from "./SupplierConfirmation";
+import type { SupplierSheet, SupplierTransport } from "./useSupplierConfirmation";
 import "./nccq.css";
 
 const holdReasons: Record<string, string> = {
@@ -12,7 +14,7 @@ const holdReasons: Record<string, string> = {
   nccq_admission_required: "Hồ sơ chưa đủ điều kiện mở màn hình chuẩn bị báo giá.",
 };
 
-export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransport }) {
+export function NccqPreparation({ scope, api, confirmations }: { scope: string; api: NccqTransport; confirmations?: Record<string, { sheet: SupplierSheet; api: SupplierTransport }> }) {
   const control = useNccqPreparation(scope, api);
   const [groupId, setGroupId] = useState<string>();
   const [modeByGroup, setModeByGroup] = useState<Record<string, "auto" | "manual">>({});
@@ -55,7 +57,10 @@ export function NccqPreparation({ scope, api }: { scope: string; api: NccqTransp
         </div>
         <div className="nccq-issuers">
           {group.slots.map(slot => <Card key={slot.id} size="small"><CardHeader header={<strong>{slot.name}</strong>}
-            description="Nhà cung cấp của nhóm" /></Card>)}
+            description="Nhà cung cấp của nhóm" />
+            {confirmations?.[slot.id] && <SupplierConfirmation key={confirmations[slot.id].sheet.scope.join("/")}
+              {...confirmations[slot.id]} />}
+          </Card>)}
         </div>
         {group.slots.some(slot => !slot.display_name) && <MessageBar title="Thiếu tên ngắn nhà cung cấp"
           message="Tiêu đề cột tương ứng được để trống. Xem tên pháp lý trên thẻ nhà cung cấp theo cùng thứ tự." tone="warning" />}
