@@ -48,6 +48,13 @@ def test_report_hold(headers, values):
         displayed_supplier_price(*sample(headers, values))
 
 
+@pytest.mark.parametrize("heading", ["Đơn giá thẩm định (VND)", "DON GIA THAM DINH", "Giá trị thẩm-định"])
+def test_appraisal_columns_are_never_supplier_prices(heading):
+    raw, binding = sample([heading], ["15.500"])
+    with pytest.raises(HTTPException, match="b07_report_issuer"):
+        displayed_supplier_price(raw, replace(binding, column_heading=heading))
+
+
 def test_reference_match_is_exact_and_new_has_no_automatic_match():
     from types import SimpleNamespace
 

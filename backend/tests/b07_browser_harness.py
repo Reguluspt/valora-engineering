@@ -9,7 +9,7 @@ from time import monotonic, sleep
 from uuid import UUID
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
@@ -57,9 +57,15 @@ def run_confirmation(tmp_path, monkeypatch, synthetic_request, pilot, cmd, sent,
                            for i, (k, v) in enumerate(sent.items())],
                     fields=cmd.model_dump(mode="json", exclude={"edits", "expected_grid_sha256", "command_id"}))
 
+    rejected = []
+
     @api.post("/b07/confirm")
     def confirm(request: Request, body: ConfirmSupplierPrices):
-        saved = commands.confirm_supplier_prices(open_app, request, pilot, body, **stores)
+        try:
+            saved = commands.confirm_supplier_prices(open_app, request, pilot, body, **stores)
+        except HTTPException as exc:
+            rejected.append((exc.status_code, exc.detail))
+            raise
         submissions.append(body)
         # Simulate a lost acknowledgment after commit.
         return JSONResponse({}, status_code=503) if len(submissions) == 1 else saved
@@ -100,10 +106,13 @@ def run_confirmation(tmp_path, monkeypatch, synthetic_request, pilot, cmd, sent,
             config = dict(origin=origin, browser=str(browser), profile=str(profile), rows=len(sent),
                           cookies=[{"name": name, "value": synthetic_request.cookies[name], "httpOnly": name == access}
                                    for name in (access, "XSRF-TOKEN")],
-                          candidate=pilot.candidate.model_dump(mode="json"), prices=prices)
+                          candidate=pilot.candidate.model_dump(mode="json"), prices=prices,
+                          thresholds=dict(zip(list(prices)[:3], ("15.500,4", "15.500,5", "15.500,6"), strict=True))
+                          if pilot.source else {})
             result = subprocess.run(["node", str(script)], input=json.dumps(config), encoding="utf-8",
                                     capture_output=True, timeout=300, check=False)
             assert result.returncode == 0, result.stderr
+            assert rejected == [(409, {"error_code": "b07_mismatch_" + next(iter(sent))})]
             assert len(submissions) == 1
             print(result.stdout, flush=True)
             return submissions[0]

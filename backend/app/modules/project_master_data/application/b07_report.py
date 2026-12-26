@@ -1,10 +1,13 @@
 """Read a verified Vietnamese report snapshot. The caller owns row and issuer resolution."""
 from dataclasses import dataclass
 from hashlib import sha256
+import re
+import unicodedata
 from uuid import UUID
 
 from app.modules.document_engine_intelligence.application.dossier_extraction_service import parse_docx_bytes
 from app.modules.excel_import.models import DossierBundle, DossierExtractedRow
+from ..nccq_history_models import NccqHistoricalResult
 from .b07_prices import report_display_vnd
 from .case_cutover_authority import authorize, read_project
 from ..models import ProjectAssetLine, Supplier, Unit
@@ -32,6 +35,11 @@ def displayed_supplier_price(data: bytes, binding: ReportBinding):
     return _displayed(parse_docx_bytes(data), binding)
 
 
+def _heading(value):
+    decomposed = unicodedata.normalize("NFKD", str(value).casefold().replace("đ", "d"))
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in decomposed if not unicodedata.combining(c))))
+
+
 def _displayed(parsed, binding):
     table = next((t for t in parsed.tables if t.table_index == binding.table_index), None)
     require(table is not None and table.rows and table.rows[0].is_header, "b07_report_table")
@@ -39,9 +47,10 @@ def _displayed(parsed, binding):
     require(row is not None and row.content_fingerprint_sha256 == binding.row_fingerprint, "b07_report_row")
     headings = [cell["value"] for cell in table.rows[0].cells]
     key = binding.column_heading
-    normalized = " ".join(key.casefold().split())
-    require(normalized not in {"", "đơn giá thẩm định", "đvt", "số lượng", "tiền tệ", "stt", "thành tiền"}
-            and sum(" ".join(str(h).casefold().split()) == normalized for h in headings) == 1
+    normalized = _heading(key)
+    require(normalized not in {"", "dvt", "so luong", "tien te", "stt", "thanh tien"}
+            and " tham dinh " not in f" {normalized} "
+            and sum(_heading(h) == normalized for h in headings) == 1
             and headings.count(key) == 1 and len(row.cells) == len(headings), "b07_report_issuer")
     for column, expected in (("ĐVT", binding.unit), ("Tiền tệ", "VND")):
         require(headings.count(column) == 1 and row.cells[headings.index(column)]["value"] == expected,
@@ -69,6 +78,13 @@ def read_report_reference(open_app, request, destination_id, source_id, *, stora
         supplier = scoped_one(db, Supplier, id=binding.issuer_id, organization_id=actor.organization_id)
         line = scoped_one(db, ProjectAssetLine, project_id=source_id, id=binding.line_id)
         require(supplier is not None and line is not None and line.unit_id is not None,
+                "b07_report_mapping")
+        # The accepted result binds the aligned DOCX row to the project line.
+        # Its appraisal amount is never used as a supplier quote.
+        mapping = scoped_one(db, NccqHistoricalResult, organization_id=actor.organization_id,
+                             project_id=source_id, origin_line_id=line.id, bundle_id=bundle_id,
+                             final_result_row_id=row_id, report_source_id=binding.revision_id)
+        require(mapping is not None and binding.column_heading in (supplier.legal_name, supplier.display_name),
                 "b07_report_mapping")
         unit = db.get(Unit, line.unit_id)
         require(unit is not None and binding.unit in (unit.code, unit.display_name), "b07_report_unit")

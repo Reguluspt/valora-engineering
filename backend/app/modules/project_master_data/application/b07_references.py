@@ -9,7 +9,7 @@ from . import rt_c_recovery as recovery
 from .asset_review_authority import canonical_digest
 from .b07_commands import grid_digest, match_digest
 from .b07_prices import confirmed_price_vnd
-from .case_cutover_authority import authorize, read_project
+from .case_cutover_authority import CutoverError, authorize, read_project
 from .nccq_authority import load_handoffs
 from .nccq_history_authority import require
 from .nccq_history_transactions import HISTORY_READ, fresh_session
@@ -76,7 +76,8 @@ def list_supplier_price_references(open_app, request, pilot, destination_project
     with open_app() as db, db.begin():
         db.connection().exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         actor = authorize(db, request, destination_project_id, workbench_id=None, required=HISTORY_READ)
-        require(actor.organization_id == pilot.organization_id, "b07_scope")
+        if actor.organization_id != pilot.organization_id:
+            raise CutoverError(404, "cutover_project_unavailable")
         read_project(db, actor.organization_id, destination_project_id)
         authorize_origins(db, request, actor, [pilot.project_id])
         chain, withdrawal = recovery._history(db, pilot)

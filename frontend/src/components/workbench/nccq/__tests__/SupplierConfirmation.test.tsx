@@ -1,7 +1,15 @@
 import { webcrypto } from "node:crypto";
-import { act, create } from "react-test-renderer";
+import { NccqPreparation } from "../NccqPreparation";
+import { SupplierConfirmation } from "../SupplierConfirmation";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSupplierConfirmation, type SupplierSheet } from "../useSupplierConfirmation";
+
+// Fluent tabs register DOM nodes on mount. This renderer has no DOM.
+vi.mock("@fluentui/react-components", async importOriginal => ({
+  ...await importOriginal<typeof import("@fluentui/react-components")>(),
+  TabList: () => null,
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,4 +34,42 @@ it("retains a single submission and checks its receipt after a lost response", a
   expect(api.lookup).toHaveBeenCalledWith(api.confirm.mock.calls[0][0].command_id);
   expect(api.confirm).toHaveBeenCalledTimes(1);
   expect(control.receipt).toEqual(receipt);
+});
+
+it("keeps an edit with its supplier through a rejection and slot reorder", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  const slots = ["A", "B", "C"].map(id => ({ id, issuer_id: id, name: id, display_name: id }));
+  const confirmations = Object.fromEntries(slots.map(({ id }) => [id, {
+    sheet: { name: id, scope: ["org", "project", "group", id, "revision"], writable: true,
+      fields: { slot_id: id }, lines: [{ id: "same-line", name: "Item", price: "100" }] },
+    api: { confirm: vi.fn().mockRejectedValue(Object.assign(new Error("Rejected edit"), { name: "Rejected" })),
+      lookup: vi.fn(), references: vi.fn() },
+  }]));
+  const api = {
+    load: async () => ({ readiness: "HOLD" as const, actual_coverage: 0, writable: true,
+      groups: [{ id: "group", name: "Group", slots: [...slots], lines: [] }] }),
+    execute: vi.fn(), receipt: vi.fn(),
+  };
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(<NccqPreparation scope="test" api={api} confirmations={confirmations} />);
+  });
+  const card = (name: string) => renderer.root.findAllByType(SupplierConfirmation)
+    .find(node => node.props.sheet.name === name)!;
+  const input = (name: string) => card(name).findByType("input");
+  await act(async () => input("B").props.onChange({ target: { value: "15.500,5" } }));
+  await act(async () => card("B").findAllByType("button")[0].props.onClick({}));
+  await vi.waitFor(() => expect(confirmations.B.api.confirm).toHaveBeenCalledTimes(1));
+  expect(card("B").findByProps({ role: "alert" }).children).toContain("Rejected edit");
+  expect(confirmations.B.api.confirm).toHaveBeenCalledWith(expect.objectContaining({ slot_id: "B" }));
+  slots.push(slots.shift()!);
+  await act(async () => renderer.root.findAllByType("button")[0].props.onClick({}));
+  expect(renderer.root.findAllByType(SupplierConfirmation).map(node => node.props.sheet.name)).toEqual(["B", "C", "A"]);
+  expect(input("A").props.value).toBe("100");
+  expect(input("B").props.value).toBe("15.500,5");
+  expect(input("C").props.value).toBe("100");
+  expect(confirmations.A.api.confirm).not.toHaveBeenCalled();
+  expect(confirmations.C.api.confirm).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
 });

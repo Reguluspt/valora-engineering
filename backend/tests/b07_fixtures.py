@@ -66,7 +66,19 @@ def prepare_v1(local_roles, tmp_path, monkeypatch, line_count, exercise):
         exercise([pilot], token, target, open_app, request, source_storage, candidates, returns,
                  [], None, None, snapshot)
 
-    build_scenario(tmp_path, local_roles, populate=True, line_count=line_count, consume_quote_snapshot=consume)
+    # Include an actual issuer column in the retained DOCX before hashing and extraction.
+    from tests import test_rt_b2_history_postgresql as history
+
+    add_table = history._add_table
+
+    def with_supplier(document, title, rows):
+        if "Đơn giá thẩm định" in rows[0]:
+            rows = [[*rows[0], "Synthetic historical issuer 1"], *[[*row, "15.500"] for row in rows[1:]]]
+        add_table(document, title, rows)
+
+    with monkeypatch.context() as context:
+        context.setattr(history, "_add_table", with_supplier)
+        build_scenario(tmp_path, local_roles, populate=True, line_count=line_count, consume_quote_snapshot=consume)
 
 
 def prepare_v3(local_roles, tmp_path, monkeypatch, line_count, exercise):

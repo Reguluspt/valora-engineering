@@ -38,6 +38,7 @@ try {
 
   await page("Page.navigate", { url: input.origin });
   await poll(() => evaluate(n => document.querySelectorAll("tbody input").length === n, input.rows), "No B07 grid");
+  const entered = { ...input.prices, ...input.thresholds };
   await evaluate(prices => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     for (const row of document.querySelectorAll("tbody tr")) {
@@ -46,9 +47,35 @@ try {
       setter.call(cell, prices[id]);
       cell.dispatchEvent(new Event("input", {bubbles:true}));
     }
-  }, input.prices);
-  await evaluate(() => document.querySelector("button").click());
-  await poll(() => evaluate(() => !!document.querySelector("[role=alert]")), "Missing recovery action");
+  }, entered);
+  async function press(key, windowsVirtualKeyCode) {
+    for (const type of ["keyDown", "keyUp"]) {
+      const text = type === "keyDown" && key === "Enter" ? "\r" : undefined;
+      await page("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode, text });
+    }
+  }
+  async function typeFirst(value) {
+    await evaluate(() => document.querySelector("tbody input").select());
+    await page("Input.insertText", { text: value });
+    await press("Tab", 9);
+    assert.ok(await evaluate(() => document.activeElement === document.querySelectorAll("tbody input")[1]));
+  }
+  async function submit() {
+    await evaluate(() => document.querySelector("button").focus());
+    await press("Enter", 13);
+  }
+  const first = await evaluate(() => document.querySelector("[data-line]").dataset.line);
+  await typeFirst("999999999999999999");
+  await submit();
+  await poll(() => evaluate(() => document.querySelector("[role=alert]")?.innerText.includes("Chưa lưu")),
+    "Expected a rejected edit");
+  assert.ok(await evaluate((prices, firstId) => [...document.querySelectorAll("tbody tr")].every(row => {
+    const id = row.querySelector("[data-line]").dataset.line;
+    return row.querySelector("input").value === (id === firstId ? "999999999999999999" : prices[id]);
+  }), entered, first));
+  await typeFirst(entered[first]);
+  await submit();
+  await poll(() => evaluate(() => document.querySelector("[role=alert]")?.innerText.includes("Chưa rõ")), "Missing recovery action");
   const notice = await evaluate(() => document.querySelector("[role=alert]").innerText);
   assert.match(notice, /Chưa rõ/);
   await evaluate(() => document.querySelector("button").click());
@@ -62,7 +89,7 @@ try {
     row.innerText.startsWith(document.querySelectorAll("tbody th")[i].innerText))));
   const shot = await page("Page.captureScreenshot", {format:"png"});
   await writeFile(input.profile + ".png", Buffer.from(shot.data,"base64"));
-  console.log(JSON.stringify({rows:input.rows, recovered:true, prices:true}));
+  console.log(JSON.stringify({rows:input.rows, recovered:true, prices:true, keyboard:true, preservedAfter4xx:true, thresholds: Object.keys(input.thresholds).length}));
 } finally {
   assert.ok(await browser.close(), "The isolated Chromium process did not close");
 }

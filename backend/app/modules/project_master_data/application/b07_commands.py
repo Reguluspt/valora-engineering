@@ -11,7 +11,10 @@ from . import rt_c_recovery as recovery
 from .asset_review_authority import canonical_digest
 from .b07_prices import confirmed_price_vnd
 from .nccq_history_authority import require
-from .nccq_transactions import proposal_owner
+from .case_cutover_authority import authorize
+from .nccq_history_transactions import HISTORY_READ, fresh_session
+from .nccq_transactions import _scope, proposal_owner
+from .supplier_group_authority import authorize_origins, require_admission
 from .price_work_authority import unavailable
 
 
@@ -92,6 +95,19 @@ def _response(header, status, withdrawn=False):
                 grid_sha256=header.grid_sha256, withdrawn=withdrawn)
 
 
+def _replay(db, sets, pilot, command, digest, chain, withdrawn):
+    """A committed receipt is historical. Never restore a withdrawn confirmation."""
+    previous = db.scalar(sets.filter_by(command_id=command.command_id))
+    if previous:
+        require(previous.request_sha256 == digest and previous.actor_id == pilot.actor_user_id
+                and previous.session_id == command.token.session_id and len(chain) == 4
+                and str(previous.confirm_event_id) == chain[-1]["receipt_id"]
+                and str(previous.command_id) == chain[-1]["command_id"]
+                and previous.receipt_sha256 == chain[-1]["receipt_sha256"], "b07_conflict")
+        return _response(previous, "REPLAYED", bool(withdrawn))
+    return None
+
+
 def confirm_supplier_prices(open_app, request, pilot, command: ConfirmSupplierPrices, *,
                             source_storage, candidate_store, return_store, document_ids=(), template_registry=None):
     require(isinstance(command, ConfirmSupplierPrices) and command.acknowledged is True
@@ -102,9 +118,23 @@ def confirm_supplier_prices(open_app, request, pilot, command: ConfirmSupplierPr
     required = frozenset({"rt_c:confirm_actual", "knowledge:update"})
     digest = canonical_digest(command.model_dump(mode="json"))
     ids = exchange._document_scope(pilot, document_ids)
-    with open_app() as db:
-        recovery._identity(db, request, pilot, required=exchange.PROJECT_EDIT | required, mutation=True)
-        chain, _ = recovery._history(db, pilot)
+    sets = select(ReferenceSet).filter_by(organization_id=pilot.organization_id, project_id=pilot.project_id)
+    # Authenticate against current grants before looking up a lost acknowledgement.
+    # New writes still require the full locked proposal CAS and a second replay check.
+    with open_app() as db, db.begin():
+        db.connection().exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        actor = recovery._identity(db, request, pilot, required=exchange.PROJECT_EDIT | required, mutation=True)
+        chain, withdrawn = recovery._history(db, pilot)
+        replay = _replay(db, sets, pilot, command, digest, chain, withdrawn)
+        if replay:
+            require_admission(db, (pilot.organization_id, pilot.project_id))
+            independent, historical = _scope(db, request, actor, pilot.project_id, command.token.confirmation_id)
+            if historical:
+                authorize(db, request, pilot.project_id, workbench_id=pilot.workbench_session_id,
+                          exact=actor, required=HISTORY_READ)
+            authorize_origins(db, request, actor, (set(independent) | historical) - {pilot.project_id})
+            fresh_session(db, request, actor)
+            return replay
         require(len(chain) >= 3, "b07_admission")
         ref = recovery._return_ref(chain[2])
     if not pilot.source:
@@ -119,13 +149,9 @@ def confirm_supplier_prices(open_app, request, pilot, command: ConfirmSupplierPr
         chain, withdrawn = recovery._history(db, pilot)
         require(len(chain) >= 3 and recovery._return_ref(chain[2]) == ref
                 and chain[2]["receipt_id"] == str(command.admitted_receipt_id), "b07_stale")
-        sets = select(ReferenceSet).filter_by(organization_id=pilot.organization_id, project_id=pilot.project_id)
-        previous = db.scalar(sets.filter_by(command_id=command.command_id))
-        if previous:
-            require(previous.request_sha256 == digest and previous.actor_id == pilot.actor_user_id
-                    and previous.session_id == command.token.session_id and len(chain) == 4
-                    and previous.receipt_sha256 == chain[-1]["receipt_sha256"], "b07_conflict")
-            return _response(previous, "REPLAYED", bool(withdrawn))
+        replay = _replay(db, sets, pilot, command, digest, chain, withdrawn)
+        if replay:
+            return replay
         require(not withdrawn, "b07_withdrawn")
         candidate, snapshot = exchange._candidate(owner, pilot, request, candidate_store)
         require(candidate == chain[2]["basis"]["candidate"], "b07_stale")
@@ -135,6 +161,10 @@ def confirm_supplier_prices(open_app, request, pilot, command: ConfirmSupplierPr
         if previous:
             require(previous.grid_sha256 == command.expected_grid_sha256 and len(chain) == 4
                     and previous.receipt_sha256 == chain[-1]["receipt_sha256"], "b07_conflict")
+            # A new command cannot claim a current confirmation for a superseded return.
+            units = {row["id"]: row["unit"] for row in snapshot["lines"]}
+            require(exchange._read_return(db, pilot, ref, return_store, chain[1], units) == chain[2]["returned"],
+                    "b07_stale")
             return _response(previous, "ALREADY_CONFIRMED")
         require(len(chain) == 3, "b07_legacy_confirmation")
         actual = exchange.ConfirmActual(action="ConfirmActual", command_id=command.command_id,
