@@ -110,7 +110,7 @@ def resolve_proposal(db, request, project_id, identity, storage, *, document_ids
 
 @contextmanager
 def proposal_owner(session_factory, request, project_id, command, storage, *,
-                   document_ids=(), additional_permissions=frozenset()):
+                   document_ids=(), additional_permissions=frozenset(), b07=False):
     document_handoff = bool(document_ids)
 
     def declare(db, org, target):
@@ -153,6 +153,10 @@ def proposal_owner(session_factory, request, project_id, command, storage, *,
             authority = prepare_authority(db, actor, target, snapshots, catalog, storage, locked=True)
             require(authority.token == command.token, "nccq_proposal_token_changed")
             ledger = ProposalLedger(db, audit_only=document_handoff)
+            if b07:
+                from ..b07_models import ReferenceItem, ReferenceSet
+                require(document_handoff and {"knowledge:update", "rt_c:confirm_actual"} <= required)
+                ledger.allowed_inserts = {AuditEvent, ReferenceItem, ReferenceSet}
             yield ProposalOwner(db, actor, authority, ledger)
             ledger.prove_rows()
             audits = [written for written, row in ledger.flushed if isinstance(written.row, AuditEvent)]

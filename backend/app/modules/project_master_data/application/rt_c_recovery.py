@@ -218,6 +218,15 @@ def _exchange_view(db, request, pilot, source_storage, candidate_store, return_s
                    start_transaction=True):
     require(candidate_store.provider_kind in {"local", "fake"}, "rt_c_synthetic_scope")
     actor = _readonly(db, request, pilot, start_transaction=start_transaction)
+    return _authorized_view(db, request, pilot, source_storage, candidate_store, return_store,
+                            document_ids, template_registry, actor)
+
+
+def _authorized_view(db, request, pilot, source_storage, candidate_store, return_store,
+                     document_ids, template_registry, actor):
+    """The caller has authenticated the reader and authorized the source project."""
+    require(actor.organization_id == pilot.organization_id and candidate_store.provider_kind in {"local", "fake"},
+            "rt_c_synthetic_scope")
     chain, withdrawal = _history(db, pilot)
     if withdrawal:
         return ExchangeView(stage="WithdrawActual", next_action="EXCHANGE_WITHDRAWN")

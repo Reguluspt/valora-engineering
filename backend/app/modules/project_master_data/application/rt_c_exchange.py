@@ -461,70 +461,80 @@ def run_synthetic_exchange(session_factory, request, pilot: SyntheticPilot,
             document_ids = tuple(sorted((*document_ids, retained_return.document_id)))
     with proposal_owner(session_factory, request, pilot.project_id, command, source_storage,
                         document_ids=document_ids, additional_permissions=frozenset({PERMISSIONS[action]})) as owner:
-        if (owner.actor.organization_id, owner.actor.actor_user_id) != (pilot.organization_id, pilot.actor_user_id):
-            unavailable("rt_c_actor_forbidden", 403)
-        candidate, current = _candidate(owner, pilot, request, candidate_store)
-        _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
-        proof = actual_dependencies(owner.authority, pilot)
-        require(len(proof) == len(current["lines"]), "rt_c_line_proof_required")
-        units = {line["id"]: line["unit"] for line in current["lines"]}
-        basis = {"candidate": candidate, **_pilot_binding(pilot), "line_count": len(current["lines"]),
-                 "actual_dependencies": proof, "work_confirmation_id": str(owner.authority.token.confirmation_id),
-                 "recipient": {name: current["customer"][name] for name in ("id", "name")}}
-        chain = _journal(owner.db, pilot)
-        if chain:
-            stored_basis = chain[0]["basis"]
-            if "actual_dependencies" not in stored_basis:
-                basis = {key: value for key, value in basis.items()
-                         if key not in {"actual_dependencies", "line_count", "work_confirmation_id", "recipient"}}
-            require(basis == stored_basis, "rt_c_candidate_basis_changed")
-        receipt = _replay(chain, action, command.command_id, request_sha)
-        if receipt is not None:
-            if index >= 2:
-                require(retained_return is not None and receipt["returned"].get("revision") == retained_return.model_dump(mode="json")
-                        and receipt["returned"] == _read_return(owner.db, pilot, retained_return, return_store, chain[1], units),
-                        "rt_c_return_changed")
-            return _result(receipt, replayed=True)
-        _check_command_id(owner.db, pilot, command.command_id)
-        require(index == len(chain) and all(row["command_id"] != str(command.command_id) for row in chain),
-                "rt_c_predecessor_required")
-        previous = chain[-1] if chain else None
-        returned = None
-        if isinstance(command, AcceptDocumentRevision):
-            require(command.candidate == pilot.candidate, "rt_c_candidate_scope_mismatch")
-        elif isinstance(command, RecordSent):
-            require(str(command.accepted_receipt_id) == previous["receipt_id"], "rt_c_acceptance_required")
+        return _apply_exchange(owner, request, pilot, command, candidate_store, return_store,
+                               retained_return, template_registry)
+
+
+def _apply_exchange(owner, request, pilot, command, candidate_store, return_store,
+                    retained_return, template_registry):
+    """Run under the caller's already authorized and locked transaction."""
+    action = command.action
+    index = STEPS.index(action)
+    request_sha = canonical_digest(command.model_dump(mode="json"))
+    if (owner.actor.organization_id, owner.actor.actor_user_id) != (pilot.organization_id, pilot.actor_user_id):
+        unavailable("rt_c_actor_forbidden", 403)
+    candidate, current = _candidate(owner, pilot, request, candidate_store)
+    _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
+    proof = actual_dependencies(owner.authority, pilot)
+    require(len(proof) == len(current["lines"]), "rt_c_line_proof_required")
+    units = {line["id"]: line["unit"] for line in current["lines"]}
+    basis = {"candidate": candidate, **_pilot_binding(pilot), "line_count": len(current["lines"]),
+             "actual_dependencies": proof, "work_confirmation_id": str(owner.authority.token.confirmation_id),
+             "recipient": {name: current["customer"][name] for name in ("id", "name")}}
+    chain = _journal(owner.db, pilot)
+    if chain:
+        stored_basis = chain[0]["basis"]
+        if "actual_dependencies" not in stored_basis:
+            basis = {key: value for key, value in basis.items()
+                     if key not in {"actual_dependencies", "line_count", "work_confirmation_id", "recipient"}}
+        require(basis == stored_basis, "rt_c_candidate_basis_changed")
+    receipt = _replay(chain, action, command.command_id, request_sha)
+    if receipt is not None:
+        if index >= 2:
+            require(retained_return is not None and receipt["returned"].get("revision") == retained_return.model_dump(mode="json")
+                    and receipt["returned"] == _read_return(owner.db, pilot, retained_return, return_store, chain[1], units),
+                    "rt_c_return_changed")
+        return _result(receipt, replayed=True)
+    _check_command_id(owner.db, pilot, command.command_id)
+    require(index == len(chain) and all(row["command_id"] != str(command.command_id) for row in chain),
+            "rt_c_predecessor_required")
+    previous = chain[-1] if chain else None
+    returned = None
+    if isinstance(command, AcceptDocumentRevision):
+        require(command.candidate == pilot.candidate, "rt_c_candidate_scope_mismatch")
+    elif isinstance(command, RecordSent):
+        require(str(command.accepted_receipt_id) == previous["receipt_id"], "rt_c_acceptance_required")
+    else:
+        require(retained_return is not None, "rt_c_retained_return_required")
+        returned = _read_return(owner.db, pilot, retained_return, return_store, chain[1], units)
+        if isinstance(command, AdmitActual):
+            require(command.returned == retained_return and str(command.sent_receipt_id) == previous["receipt_id"],
+                    "rt_c_sent_scope_mismatch")
         else:
-            require(retained_return is not None, "rt_c_retained_return_required")
-            returned = _read_return(owner.db, pilot, retained_return, return_store, chain[1], units)
-            if isinstance(command, AdmitActual):
-                require(command.returned == retained_return and str(command.sent_receipt_id) == previous["receipt_id"],
-                        "rt_c_sent_scope_mismatch")
-            else:
-                require(str(command.admitted_receipt_id) == previous["receipt_id"] and returned == previous["returned"],
-                        "rt_c_admission_changed")
-                require(not returned.get("holds"), "rt_c_return_held")
-        receipt_id = uuid4()
-        receipt = {"schema": SCHEMA_V3 if pilot.source else SCHEMA, "stage": action, "receipt_id": str(receipt_id),
-                   "command_id": str(command.command_id), "actor_user_id": str(owner.actor.actor_user_id),
-                   "request_sha256": request_sha, "basis": basis, "returned": returned,
-                   "predecessor_sha256": previous["receipt_sha256"] if previous else None,
-                   "next_action": _next_action(index),
-                   "actual_coverage": len(current["lines"]) if action == "ConfirmActual" else 0, "data_class": "synthetic"}
-        receipt["receipt_sha256"] = canonical_digest(receipt)
-        owner.ledger.insert(AuditEvent(
-            id=receipt_id, organization_id=pilot.organization_id, actor_user_id=pilot.actor_user_id,
-            entity_type="Project", entity_id=pilot.project_id, event_name=_event(pilot, EVENTS[action]), command_name=action,
-            correlation_id=str(command.command_id), created_at=utc_now(), payload=receipt,
-        ))
-        owner.db.flush()
-        if pilot.source:
-            _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
-            require(_candidate(owner, pilot, request, candidate_store)[0] == candidate, "rt_c_candidate_basis_changed")
-            if returned is not None:
-                require(_read_return(owner.db, pilot, retained_return, return_store, chain[1], units) == returned,
-                        "rt_c_return_changed")
-        return _result(receipt, replayed=False)
+            require(str(command.admitted_receipt_id) == previous["receipt_id"] and returned == previous["returned"],
+                    "rt_c_admission_changed")
+            require(not returned.get("holds"), "rt_c_return_held")
+    receipt_id = uuid4()
+    receipt = {"schema": SCHEMA_V3 if pilot.source else SCHEMA, "stage": action, "receipt_id": str(receipt_id),
+               "command_id": str(command.command_id), "actor_user_id": str(owner.actor.actor_user_id),
+               "request_sha256": request_sha, "basis": basis, "returned": returned,
+               "predecessor_sha256": previous["receipt_sha256"] if previous else None,
+               "next_action": _next_action(index),
+               "actual_coverage": len(current["lines"]) if action == "ConfirmActual" else 0, "data_class": "synthetic"}
+    receipt["receipt_sha256"] = canonical_digest(receipt)
+    owner.ledger.insert(AuditEvent(
+        id=receipt_id, organization_id=pilot.organization_id, actor_user_id=pilot.actor_user_id,
+        entity_type="Project", entity_id=pilot.project_id, event_name=_event(pilot, EVENTS[action]), command_name=action,
+        correlation_id=str(command.command_id), created_at=utc_now(), payload=receipt,
+    ))
+    owner.db.flush()
+    if pilot.source:
+        _check_approval(pilot, template_registry, candidate["template_snapshot_sha256"])
+        require(_candidate(owner, pilot, request, candidate_store)[0] == candidate, "rt_c_candidate_basis_changed")
+        if returned is not None:
+            require(_read_return(owner.db, pilot, retained_return, return_store, chain[1], units) == returned,
+                    "rt_c_return_changed")
+    return _result(receipt, replayed=False)
 
 
 def _next_action(index) -> NextAction:

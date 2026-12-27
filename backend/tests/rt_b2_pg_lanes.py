@@ -54,6 +54,14 @@ def _required_sha():
     assert re.fullmatch(r"[0-9a-f]{40}", sha) and _git("rev-parse", "HEAD") == sha
 
 
+def verify_b07_successor(scripts):
+    """Verify the complete graph before selecting a historical migration step."""
+    head = "b2252c0f0002"
+    assert scripts.get_heads() == [head]
+    assert scripts.get_revision(head).down_revision == B2
+    assert len(list(scripts.walk_revisions())) == 68
+
+
 @lru_cache(maxsize=1)
 def verify_predecessor_prefix():
     entries = _git("ls-tree", "-r", CERTIFIED_BASELINE, "backend/alembic/versions").splitlines()

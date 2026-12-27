@@ -1,3 +1,5 @@
+import { SupplierConfirmation } from "../../src/components/workbench/nccq/SupplierConfirmation";
+import type { SupplierSheet, SupplierTransport } from "../../src/components/workbench/nccq/useSupplierConfirmation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Field, FluentProvider, Input, Select, Spinner, webLightTheme } from "@fluentui/react-components";
@@ -51,6 +53,32 @@ function SyntheticNccq() {
   </main>;
 }
 
+async function callB07<T,>(path: string, body?: unknown): Promise<T> {
+  const csrf = document.cookie.split("; ").find(v => v.startsWith("XSRF-TOKEN="))?.slice(11);
+  const response = await fetch("/b07/" + path, body ? {
+    method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf ?? "" },
+    body: JSON.stringify(body),
+  } : {});
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error("Chưa lưu. Kiểm tra quyền và đối chiếu lại bảng giá. " + String(data.detail));
+    if (response.status < 500) error.name = "Rejected";
+    throw error;
+  }
+  return data;
+}
+const adapter: SupplierTransport = {
+  confirm: body => callB07("confirm", body),
+  lookup: id => callB07("receipt/" + id),
+  references: () => callB07("references"),
+};
+
+function SyntheticB07() {
+  const [sheet, setSheet] = useState<SupplierSheet>();
+  useEffect(() => { void callB07<SupplierSheet>("sheet").then(setSheet); }, []);
+  return sheet ? <SupplierConfirmation sheet={sheet} api={adapter} /> : <Spinner />;
+}
+
 const root = document.getElementById("root");
 if (root === null) throw new Error("Missing NCCQ app root");
-createRoot(root).render(<FluentProvider theme={webLightTheme}><SyntheticNccq /></FluentProvider>);
+createRoot(root).render(<FluentProvider theme={webLightTheme}>{location.search === "?b07" ? <SyntheticB07 /> : <SyntheticNccq />}</FluentProvider>);
