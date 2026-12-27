@@ -48,7 +48,7 @@ Use the assigned worktree. If native skill discovery predates the files, read th
 
 ## Task-scoped Codex skill routing (PO decision 2026-11-03)
 
-This section records a **process/tooling decision**, not permission to change VALORA product design, frontend architecture, security policy or a later Gate. Codex as PM selects applicable skills **per task**; the PO does not need to reapprove each use of a previously authorized skill. Prefer **zero to two** focused advisory skills instead of loading every installed skill.
+This section records a **process/tooling decision**, not permission to change VALORA product design, frontend architecture, security policy or a later Gate. Codex as PM selects applicable skills **per task**; the PO does not need to reapprove each use of a previously authorized skill. Before implementation report the [P07–P09 and P13 selection](VALORA_PM_OPERATING_PLAYBOOK_V1.md#before-implementation). Assess Matt Pocock methods on every task, load applicable skills by stage and explain any applicable omission. Prefer zero to two optional methods per step. This preference never removes required methods.
 
 1. **PM selection:** after verifying live authority and task scope, the Gate Owner adds `SELECTED SKILLS` to the compact contract and handoff: `name | task relevance | source/pin | required or optional | last verified availability | fallback`. State `NONE` for tasks that do not benefit. A skill is not allowed to select itself or expand the task's implementation boundary.
 2. **Routing:** Use the matching group below. Read [the PM selection checklist](VALORA_PM_OPERATING_PLAYBOOK_V1.md#selecting-skills-and-qa-methods) when planning a task. Stageshow remains limited to explicitly authorized illustration or motion rehearsals. The internal VALORA UI/UX skill v0.1 remains outside the adopted catalog pending a separate decision.
@@ -262,6 +262,8 @@ Check the live expected PR HEAD before integration; stop on mismatch. Changed HE
 Ideal CI KPI per package: **one final exact-head PR CI + one exact-main CI**. This is a target, not a correctness constraint. A material finding can require renewed candidate/CI; never suppress a valid finding to meet the count.
 
 ## Async CI and failure classification
+
+For local PostgreSQL apply [P01–P04](VALORA_PM_OPERATING_PLAYBOOK_V1.md#local-postgresql). Launch the independent script once, hand monitoring to PO and end the turn. A Windows notification prompts PO to request verification. Never interpret it as Gate PASS or configure automatic wake for this flow. At every stop for a PO decision include the [P10–P12 assessment](VALORA_PM_OPERATING_PLAYBOOK_V1.md#decision-stops).
 
 **PO-owned monitoring — [PO decision 2026-12-05](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7431064848).** PO monitors pending CI and reviewer sessions. Dev/Codex and PM own dispatch, checkpoint, result verification and Gate decisions. End the turn after handing off pending monitoring; no polling, sleep/watch loop or automatic scheduled watcher by default. An alternative monitoring arrangement needs explicit PO direction.
 

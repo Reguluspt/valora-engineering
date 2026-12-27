@@ -62,9 +62,12 @@ None | <evidence-backed disposition>
 
 ## 5. Reviews
 
+- [ ] Apply [P05–P06](../plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#evidence-and-findings). Preserve native verdicts, reproduce material risks in isolation where feasible and explain any different Gate disposition.
+- [ ] Match source and evidence hashes before and after review. Distinguish direct execution, receipt-based checks and historical artifacts. Bind uncommitted proof to file hashes.
+
 Risk tier: `Low | Medium | High/Product/Security`
 
-Required review count / type: `<...>` (V4.1 once effective: one independent Antigravity reviewer for High/Product/Security; retain stricter active contracts).
+Required review count / type: `<...>`. Apply [CODEX §10.3](../../CODEX.md#103-proportional-verification). High/Product/Security requires one independent Antigravity reviewer unless the active contract requires more stringent review.
 
 - [ ] All required independent reviews exist, with substantive native finals, exact session/model/permission and candidate identity, and verified source/evidence integrity before and after review.
 - [ ] Each reviewer had a separate native session and equivalent candidate evidence. Advisory subagents and PM/QA notes do not count as independent reviewer finals.
@@ -78,14 +81,15 @@ Required review count / type: `<...>` (V4.1 once effective: one independent Anti
 Reviewer evidence:
 
 ```text
-Reviewer 1:
-Reviewer 2:
-Other:
+Required reviewer (session, model, HEAD, native final):
+Additional reviewers if required by the active contract:
 ```
 
 Missing required review means **INCOMPLETE**, never PASS.
 
 ## 6. Verification / exact-head CI
+
+- [ ] For applicable [local PostgreSQL runs](../plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#local-postgresql), match the receipt, test cases and phases to the recorded inputs after PO notification. Exclude skipped or missing proof from PASS.
 
 Record:
 

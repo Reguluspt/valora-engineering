@@ -5,6 +5,8 @@ description: Validate a Valora session or direct role transition before implemen
 
 # Session bootstrap
 
+[Before implementation apply P07–P09 and P13](../../../docs/plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#before-implementation). Report skills by stage, Matt Pocock fit and omissions, OpenCode assignment, model, acceptance and STOP. Announce additions before use. Proceed within existing authority.
+
 1. Identify [direct delivery or real handoff](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states). For Dev delivery validate the Compact Task Contract and model declaration with [Dev handoff](../valora-dev-handoff/SKILL.md). If resuming another session, accept a verified task-local checkpoint through [session handoff](../valora-session-handoff/SKILL.md).
 2. Use [live authority bootstrap](../valora-live-authority-bootstrap/SKILL.md) for the readiness record. Reuse an applicable record across role changes in the same session. Refresh facts at a new session, a material change and decision-time boundaries under the [operating protocol](../../../docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline).
 3. Read relevant verified CODEX sections and named task authority. Confirm DoR, the action's permissions, applicable scope and selected skills. Resolve conflicts before writing source or dispatching a gate.

@@ -1,8 +1,8 @@
 # VALORA — Quy trình vận hành agent V4.1
 
-**PO-approved 2026-12-20. Effective after Governance merge and exact-main certification. Automated dispatch and wake remain disabled until Automation is separately accepted and certified on exact main.**
+PO duyệt V4.1 ngày 20/12/2026. Phần quản trị có hiệu lực theo [chứng nhận #286 trên main `4811f6d`](https://github.com/Reguluspt/valora-engineering/pull/286#issuecomment-7933424481). Chỉ tự động giao việc và đánh thức phiên khi Automation đã được nghiệm thu riêng, chứng nhận trên đúng SHA của main và được phép bật.
 
-Đối chiếu với main tại `209e39b5d7a72f2b13022a056e234c4b85868131`. Mục tiêu là giảm chi phí điều phối Codex đồng thời giữ khả năng truy vết từng quyết định, thay đổi và kết quả kiểm thử.
+Mục tiêu là giảm chi phí điều phối Codex đồng thời giữ khả năng truy vết từng quyết định, thay đổi và kết quả kiểm thử.
 
 ## 1. Các quyết định đã duyệt
 
@@ -10,13 +10,15 @@
 |---|---|
 | Phiên làm việc | Một nhiệm vụ có một chat Codex chính. Giữ UUID qua các lượt giao việc, sửa lỗi, nghiệm thu và chốt kết quả. |
 | Model | Mặc định GPT-6.2 Sol Medium. Đổi mức suy luận giữa các lượt theo rủi ro. Ghi nhận cấu hình thực tế. |
-| Triển khai | Codex chịu trách nhiệm cuối cùng. OpenCode Go được viết code và test trong phạm vi đã giao. Mỗi phạm vi có một bên ghi tại một thời điểm. |
+| Triển khai | Codex chịu trách nhiệm cuối cùng. Codex có thể giao một worker OpenCode Go viết code và test trong phạm vi hợp đồng đã duyệt. Mỗi phạm vi có một bên ghi tại một thời điểm. |
 | Chờ | Codex kết thúc lượt giao việc. Script khởi chạy OpenCode, kiểm tra bàn giao và đánh thức cùng UUID đúng một lần cho mỗi lần giao. |
 | Nghiệm thu | Lượt được đánh thức đọc diff, kiểm tra nguồn, chạy lại test cần thiết và quyết định bước tiếp theo. Bỏ lượt chỉ xác nhận đã nhận. |
-| Review | Khi cần review độc lập, dùng một reviewer Antigravity. Codex giữ trách nhiệm nghiệm thu nội bộ. |
+| Review | Khi cần review độc lập, dùng một reviewer Antigravity và giữ yêu cầu chặt hơn của hợp đồng nếu có. Codex chịu trách nhiệm nghiệm thu nội bộ. |
 | CI và tích hợp | Kiểm thử tại local trước khi push, đóng băng một SHA, Draft PR, review và CI đúng SHA. PO theo dõi CI và reviewer theo GOV-01. Merge cần PO phê duyệt. |
 
-**Thay đổi thẩm quyền được PO duyệt.** Trên main hiện tại, Codex là bên duy nhất được triển khai. High/Product/Security cần hai reviewer độc lập. V4.1 đề xuất cho OpenCode viết theo hợp đồng và giảm xuống một reviewer độc lập ở nhóm này. Các ngoại lệ cũ vẫn chỉ có hiệu lực theo phạm vi đã cấp. Trong thời gian chờ merge và chứng nhận, áp dụng CODEX và hợp đồng đang có hiệu lực. Khi có hiệu lực, quy định V4.1 bổ sung V2; điều khoản khác và hợp đồng đang có hiệu lực tiếp tục áp dụng.
+**Thẩm quyền hiện hành.** Khi giao việc hoặc chọn reviewer, đối chiếu [CODEX §10.1](../../CODEX.md#101-responsibilities) trên main đã xác minh và hợp đồng đang có hiệu lực. V4.1 bổ sung V2. Mỗi ngoại lệ chỉ áp dụng trong phạm vi đã duyệt.
+
+**Lịch sử trước V4.1.** Tại [mốc `209e39b`](https://github.com/Reguluspt/valora-engineering/blob/209e39b5d7a72f2b13022a056e234c4b85868131/CODEX.md#101-responsibilities), chỉ Codex được triển khai và nhóm High/Product/Security cần hai reviewer độc lập.
 
 ## 2. Mô hình và quyền quyết định
 
@@ -44,7 +46,7 @@
 
 - Mặc định dùng **0 subagent Codex**. Không tạo agent giám sát, một phiên phụ để nhận tín hiệu hoặc một chat mới chỉ để đổi reasoning.
 - Ngoại lệ cho một câu hỏi chỉ đọc, tách biệt, đã được phép, có ngân sách và tiêu chí trả lời. Giao tối thiểu dữ liệu, dùng cơ chế chờ native khi phù hợp, tính cả usage con và chi phí kiểm tra. Không giao tiếp xuống cấp khác, không sửa ứng viên, không thay reviewer.
-- Mở chat mới khi chuyển task hoặc khi phiên hiện tại mất khả năng tiếp tục. Khi khôi phục, đối chiếu checkpoint, UUID mới, worktree, HEAD và trạng thái lần giao trước. Vô hiệu hóa đích đánh thức cũ trước khi nối lại.
+- Trước mỗi lần chờ PO quyết định, áp dụng [P10–P12](VALORA_PM_OPERATING_PLAYBOOK_V1.md#decision-stops). Mở chat mới khi chuyển task, cần khôi phục hoặc khi ngữ cảnh tích lũy gây rủi ro cụ thể cho bước tiếp theo. Khi khôi phục, đối chiếu checkpoint, UUID mới, worktree, HEAD và trạng thái lần giao trước. Vô hiệu hóa đích đánh thức cũ trước khi nối lại.
 
 ## 3. Vòng đời một nhiệm vụ
 
@@ -53,6 +55,8 @@
 Codex đọc quy định đang có hiệu lực, xác minh main, SHA/tree, CODEX blob, CI nền, worktree, nhánh, WIP, quyền, model và công cụ. Chỉ đọc phần liên quan. Giữ bằng chứng hợp lệ và ghi rõ phụ thuộc. Khi lệch baseline có ảnh hưởng, xử lý theo quyền rebaseline của task.
 
 Hợp đồng ghi mục tiêu, AC dương và âm, phạm vi tệp, rủi ro, bên thực hiện, tài nguyên, hành động bị cấm, runtime, lệnh test, ngân sách, thời hạn, mức sửa lại, vị trí bằng chứng và điểm dừng. Ghi rõ quyền đối với commit, push, PR và tích hợp. Task frontend áp dụng quy tắc kiến trúc frontend. Task dữ liệu có rủi ro áp dụng quy tắc chứng minh PostgreSQL và môi trường thật.
+
+Trước triển khai, báo [lựa chọn skill và phân công P07–P09, P13](VALORA_PM_OPERATING_PLAYBOOK_V1.md#before-implementation). Với USE hoặc PARTIAL đủ quyền, chủ động giao theo bước 2. Với NO, nêu lý do và tiếp tục phần Codex được giao. Giữ [luồng PostgreSQL local](VALORA_PM_OPERATING_PLAYBOOK_V1.md#local-postgresql) tách khỏi cơ chế đánh thức worker.
 
 ### Bước 2 — Giao việc và kết thúc lượt
 
@@ -120,13 +124,13 @@ Lỗi trong vòng phát triển được xử lý theo test và AC. Giữ mọi 
 
 PR ngoài danh sách, hỗn hợp, thay đổi code, CI, script thực thi, quyền, guard hoặc chưa xác định chắc chắn phải đi luồng Full. Bản cập nhật quy trình V4.1 liên quan nhiều tệp nên dự kiến chạy Full. Việc mở rộng danh sách cần được xét riêng.
 
-**Review đề xuất theo rủi ro**
+**Review theo rủi ro** ([CODEX §10.3](../../CODEX.md#103-proportional-verification))
 
 | Rủi ro | Bằng chứng review |
 |---|---|
 | Thấp | Codex xác minh và CI bắt buộc. |
-| Trung bình | Một reviewer khi hợp đồng yêu cầu hoặc đánh giá độc lập mang lại giá trị rõ ràng. |
-| High / Product / Security | Một reviewer độc lập bắt buộc theo V4.1, Gate chính thức và các kiểm chứng runtime áp dụng. Quy định hiện hành vẫn yêu cầu hai reviewer đến khi thay đổi có hiệu lực. |
+| Trung bình | Một reviewer độc lập khi việc review mang lại giá trị rõ ràng và được ghi trong hợp đồng. |
+| High / Product / Security | Đóng băng một HEAD. Yêu cầu một reviewer Antigravity độc lập, Gate chính thức do Gate Owner quyết định và các kiểm chứng runtime, CI/E2E áp dụng. Giữ yêu cầu chặt hơn của hợp đồng nếu có. |
 
 - Antigravity nhận một gói đầy đủ gắn với ứng viên đóng băng. Gồm AC, SHA/tree, diff, manifest, nguồn liên quan, test và bằng chứng gốc. Xác minh session ID, model, quyền đọc bằng chứng và cửa sổ tương tác trước khi bàn giao. Reviewer được thực hiện phân tích và thử nghiệm phù hợp trên tài nguyên được phép, giữ ứng viên chính thức ở chế độ chỉ đọc.
 - Thiếu reviewer bắt buộc thì ghi REVIEW_INCOMPLETE. Nếu cần thay thế, trình PO chọn tuyến độc lập được cấp phép. Codex phân loại phát hiện, lưu quyết định và kiểm chứng lại sau khi sửa.
@@ -248,7 +252,7 @@ Bộ pilot đã xác minh local workflow và tiếp nhận DOC-Q. Các trường
 
 ### Tài liệu đối chiếu
 
-- [CODEX tại main đã kiểm tra](https://github.com/Reguluspt/valora-engineering/blob/209e39b5d7a72f2b13022a056e234c4b85868131/CODEX.md#101-responsibilities)
+- [CODEX trước V4.1 tại `209e39b`](https://github.com/Reguluspt/valora-engineering/blob/209e39b5d7a72f2b13022a056e234c4b85868131/CODEX.md#101-responsibilities)
 - [Agent Operating Protocol](https://github.com/Reguluspt/valora-engineering/blob/209e39b5d7a72f2b13022a056e234c4b85868131/docs/plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md)
 - [Bộ phân loại CI Light](https://github.com/Reguluspt/valora-engineering/blob/209e39b5d7a72f2b13022a056e234c4b85868131/.github/scripts/ci-light/scope.py)
 - [GOV-01 về theo dõi CI và review](https://github.com/Reguluspt/valora-engineering/issues/252#issuecomment-7431064848)

@@ -40,6 +40,9 @@ Record the primary Desktop UUID, current reasoning route, task / feature / roadm
 `<Exact document sections, code paths and tests needed for this task>`
 
 ## SELECTED SKILLS / AVAILABILITY
+
+Send the [TASK START report](VALORA_PM_OPERATING_PLAYBOOK_V1.md#report-templates) before implementation. Record stage, Matt Pocock fit and exceptions, OpenCode USE / PARTIAL / NO with reason, model, owner, allowed paths, handoff checks and STOP. Announce later additions before use.
+
 `NONE | <skill name> — <purpose> — <source/commit> — <OPTIONAL/REQUIRED> — <FILES_INSTALLED_ONLY/DISCOVERED/CONTENT_LOADED/UNAVAILABLE/POLICY_BLOCKED> — <fallback>`
 
 Gate Owner selects only skills relevant to this task using [Task-scoped Codex skill routing](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#task-scoped-codex-skill-routing-po-decision-2026-11-03). Codex records what was **actually discovered/used**; file installation is not activation proof. Missing an optional skill never waives the normal checks or blocks otherwise authorized implementation. A required skill absent at execution needs Gate Owner disposition. Do not bypass tool execution policy, install or update more skills, or modify product design based on an external skill.
@@ -71,6 +74,8 @@ Set APPLIES when scope touches `frontend/**`, React presentation, tokens/theme/s
 `<Baseline mismatch, missing authority, conflicting invariant, scope expansion or prerequisite failure; pre-freeze fetch origin, compare baseline, return BASELINE_DRIFT before reviewer/full CI if changed>`
 
 ## TASK_STATE
+
+For local PostgreSQL include [P04 run identity and evidence](VALORA_PM_OPERATING_PLAYBOOK_V1.md#local-postgresql). At each PO decision stop record [P10–P12](VALORA_PM_OPERATING_PLAYBOOK_V1.md#decision-stops) with the next risk, model and effort recommendation, OpenCode role, measured context or UNKNOWN, session choice and rationale.
 Record at interruption and material transitions in the authorized task store, targeting approximately 150–250 tokens. Use the [checkpoint schema and helper](../../.agents/skills/valora-session-handoff/references/continuity.md#cơ-chế-local), and revalidate SHA/CI on resume. For pending CI or native reviews, include exact run/URL/SHA/attempt or session/window/HEAD/tree, evidence/result paths, state, PO monitoring owner and next authorized action under [PO-owned monitoring and resume](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification). Hand off monitoring and end the turn; PO notification triggers verification, not PASS. Do not include secrets or persist volatile state to durable memory.
 
 **SESSION REBASELINE:** On a fresh session or [material checkpoint](VALORA_AGENT_OPERATING_PROTOCOL_V2.md#gate-owner-session-startup-and-rebaseline), check live main, CODEX blob, exact CI, current Issue/PR/gate/task and worktree, conflicts and next authorized action; output `PROJECT AUTHORITY READY: YES/NO` before issuing the contract.
