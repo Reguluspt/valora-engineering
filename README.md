@@ -128,3 +128,5 @@ Engineering repository for Valora. Follow `PR_RULES.md` for every change.
 ## Current roadmap
 
 Use `docs/VALORA_APPRAISAL_OS_UNIFIED_ROADMAP_V2_3.md` as the current product/development roadmap. Historical sprint plans, audit reports and earlier handoffs are evidence/reference only and do not override current v2.3 authority.
+
+<!-- GOV-01 isolated routing canary: outside -->
