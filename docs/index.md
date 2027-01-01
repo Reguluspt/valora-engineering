@@ -89,3 +89,5 @@ For authorized use of extra procedure guidance, see the [Operations contract](pl
 - [Accepted ADR 0042](adr/0042-onedrive-personal-protected-values-and-sync-write-transactions.md) and [accepted sync/conflict contract](implementation/VALORA_UIUX_V2_3_PR07_SYNC_CONFLICT_CONTRACT.md).
 - [Provider-conformance runbook](implementation/VALORA_UIUX_V2_3_PR07_PROVIDER_CONFORMANCE_RUNBOOK.md) — historical evidence for the rejected direct OneDrive replacement path; ADR 0042/D6 remains relevant only if direct replacement is proposed again.
 - [Research handoff](research/pr07-onedrive-conformance-handoff.md) — C1 chronology plus the amended C2 observation and remaining provider questions.
+
+<!-- GOV-01 isolated routing canary: mixed -->
