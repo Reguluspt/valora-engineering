@@ -121,6 +121,13 @@ FULL_V3 = FULL | {
 }
 FULL_CONTRACTS = {1: FULL, 2: FULL_V2, 3: FULL_V3}
 
+# GitHub leaves a single placeholder per matrix when the whole job is skipped.
+LIGHT_V3_SKIPPED_JOBS = {
+    "server-foundation",
+    "backend-regression (${{ matrix.shard }})",
+    "backend-security (${{ matrix.shard }})",
+}
+
 
 def request(path, token, *, method=None, json_body=None, limit=MAX_ARCHIVE):
     req = Request(
@@ -196,11 +203,12 @@ def archive_member(artifacts, run, name, member, *, single=False):
 
 def validate_jobs(jobs, run, route, version=1):
     require(route in {"FULL", "LIGHT"} and version in FULL_CONTRACTS, "Unknown job contract")
-    require(version != 3 or route == "FULL", "Four-lane workflow requires FULL")
     full = FULL_CONTRACTS[version]
     required = full if route == "FULL" else LIGHT
     names = [job["name"] for job in jobs]
     expected = set(full)
+    if version == 3 and route == "LIGHT":
+        expected = set(LIGHT) | LIGHT_V3_SKIPPED_JOBS
     require(
         set(names) == expected and len(names) == len(expected),
         "CI jobs are missing, duplicated or unexpected",

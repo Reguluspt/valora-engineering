@@ -298,21 +298,34 @@ class BackendGateTests(unittest.TestCase):
             publish.validate_jobs(jobs, RUN, "LIGHT", version=2)
 
     def validate_four_lane(self, *, adjust=None, adjust_artifacts=None, approval=None,
-                           blob=publish.V3_BLOB, route="FULL"):
+                           blob=publish.V3_BLOB, route="FULL", allow_light=True):
         actual = {"base": BASE, "merge_base": BASE, "head": HEAD, "tree": TREE,
                   "paths": [{"path": "docs/index.md", "status": "M"}], "route": route}
         receipt = actual | {"static_checks": {"result": "PASS"}}
         identity = evidence.expected_identity(COMPLETED, BASE, HEAD, TREE, SUBJECT["number"], blob)
         lanes = self.four_shards(identity)
         summary = evidence.summarize_shards(lanes, identity)
+        job_steps = publish.FULL_V3 if route == "FULL" else publish.LIGHT
         jobs = [{**RUN, "run_id": RUN["id"], "name": name, "status": "completed", "conclusion": "success",
                  "steps": [{"name": step, "status": "completed", "conclusion": "success"}
                            for step in sorted(steps)]}
-                for name, steps in publish.FULL_V3.items()]
+                for name, steps in job_steps.items()]
         names = {lane: evidence.artifact_name(RUN["id"], RUN["run_attempt"], lane) for lane in lanes}
         entries = {name: ("lane.json", lanes[lane]) for lane, name in names.items()}
         entries["valora-ci-route-2"] = ("valora-ci-route.json", receipt)
         entries[f"backend-node-evidence-{HEAD}"] = ("summary.json", summary)
+        if route == "LIGHT":
+            # GitHub returns one skipped placeholder per unexpanded matrix, as in CI #811.
+            jobs += [
+                {**RUN, "run_id": RUN["id"], "name": name, "status": "completed",
+                 "conclusion": "skipped", "steps": []}
+                for name in (
+                    "server-foundation",
+                    "backend-regression (${{ matrix.shard }})",
+                    "backend-security (${{ matrix.shard }})",
+                )
+            ]
+            entries = {"valora-ci-route-2": ("valora-ci-route.json", receipt)}
         if adjust is not None:
             adjust(jobs, entries, names)
 
@@ -333,7 +346,7 @@ class BackendGateTests(unittest.TestCase):
                 return sha
 
             def git(self, _, ref):
-                return (publish.V1_BLOB if ref.startswith(BASE) else blob).encode()
+                return (publish.V1_BLOB if route == "FULL" and ref.startswith(BASE) else blob).encode()
 
         with (
             patch.object(publish, "classification", return_value=actual),
@@ -345,7 +358,29 @@ class BackendGateTests(unittest.TestCase):
             patch.dict(os.environ, {"READ_TOKEN": "stub", "APPROVED_FULL_WORKFLOW":
                                     approval if approval is not None else f"{BASE}:{HEAD}:{blob}"}),
         ):
-            return publish.validate_run(COMPLETED, SUBJECT, Repo(), allow_light=True)
+            return publish.validate_run(COMPLETED, SUBJECT, Repo(), allow_light=allow_light)
+
+    def test_v3_light_accepts_exact_success_and_skipped_matrices(self):
+        self.assertEqual(self.validate_four_lane(route="LIGHT"), "LIGHT")
+
+    def test_v3_light_rejects_ineligible_or_incomplete_runs(self):
+        with self.assertRaisesRegex(ValueError, "outside the approved scope"):
+            self.validate_four_lane(route="LIGHT", allow_light=False)
+        with self.assertRaisesRegex(ValueError, "CI jobs are missing"):
+            self.validate_four_lane(route="LIGHT", adjust=lambda jobs, *_: jobs.pop())
+
+        def remove_security_scan(jobs, *_):
+            backend = next(job for job in jobs if job["name"] == "backend")
+            backend["steps"] = [step for step in backend["steps"]
+                                if step["name"] != "Run security policy and secret scan"]
+
+        with self.assertRaisesRegex(ValueError, "Required step backend/Run security"):
+            self.validate_four_lane(route="LIGHT", adjust=remove_security_scan)
+
+        with self.assertRaisesRegex(ValueError, "inconsistent with LIGHT"):
+            self.validate_four_lane(
+                route="LIGHT", adjust=lambda jobs, *_: jobs[-1].update(conclusion="success")
+            )
 
     def test_v3_full_requires_exact_protected_blob_and_all_jobs(self):
         self.assertEqual(self.validate_four_lane(), "FULL")
@@ -353,8 +388,6 @@ class BackendGateTests(unittest.TestCase):
             self.validate_four_lane(approval=f"{BASE}:{HEAD}:{publish.V2_BLOB}")
         with self.assertRaisesRegex(ValueError, "No verifier for the exact CI workflow blob"):
             self.validate_four_lane(blob="d" * 40)
-        with self.assertRaisesRegex(ValueError, "Four-lane workflow requires FULL"):
-            self.validate_four_lane(route="LIGHT")
         with self.assertRaisesRegex(ValueError, "CI jobs are missing"):
             self.validate_four_lane(adjust=lambda jobs, *_: jobs.pop())
 
