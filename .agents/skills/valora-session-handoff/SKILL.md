@@ -34,3 +34,5 @@ Chỉ dùng trong Project Valora. Xưng em, gọi PO là anh. Đọc local trư�
 Báo ngắn theo hành động gồm mốc kiểm tra, nguồn, phần đã xong, chênh lệch, trạng thái agent và CI/review, bước kế, quyền còn thiếu và STOP. Giữ đường dẫn khi chuyển phiên. Không giả định phiên sau có ID agent hoạt động hay tự nạp skill. Khi giao Dev thật vẫn dùng valora-dev-handoff.
 
 After verifying Engineering authority, an authorized task may consult procedure `valora-session-handoff` under the [Operations contract](../../../docs/plan/VALORA_OPERATIONS_CONTRACT.md#select-an-exact-release). Use this Engineering entrypoint when the pinned procedure cannot be verified.
+
+<!-- GOV-01 isolated routing canary: skill -->
