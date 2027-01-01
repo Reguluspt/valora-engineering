@@ -60,3 +60,5 @@ Nếu skill chưa được nhận diện, cung cấp đường dẫn đến bả
 ## Báo cáo tiếp nhận
 
 Báo `PROJECT AUTHORITY READY: YES/NO` cho hành động cụ thể, nguồn vừa kiểm, checkpoint gần nhất và sai khác. Tách pending evidence khỏi blocker đã biết. Kết thúc bằng bước được phép, điều kiện còn thiếu và STOP. Một reviewer có final hợp lệ vẫn được giữ khi bên kia chưa xong trên cùng HEAD. Không tuyên bố PASS hoặc đã lưu bài học chỉ từ lời của phiên trước.
+
+<!-- GOV-01 isolated routing canary: continuity -->
