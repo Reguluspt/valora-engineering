@@ -12,7 +12,7 @@ Navigation index; this file does not replace design authority or acceptance evid
 
 Use [Valora Session Handoff](../.agents/skills/valora-session-handoff/SKILL.md) when a task crosses sessions or loses context. Verify the checkpoint, then check live authority before resuming. Read the [PM Playbook §3.1](plan/VALORA_PM_OPERATING_PLAYBOOK_V1.md#31-pm-context-first-handoff-continuity-and-continuous-learning) for continuity and the [Agent Operating Protocol](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#direct-devcodex-handoff-states) to choose direct delivery or a complete Dev handoff.
 
-For authorized use of extra procedure guidance, see the [Operations contract](plan/VALORA_OPERATIONS_CONTRACT.md). After a CI completion notice, use the [async CI readback procedure](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to verify the run, exact commit and mandatory evidence before advancing the Gate.
+For authorized use of extra procedure guidance, see the [Operations contract](plan/VALORA_OPERATIONS_CONTRACT.md). After a CI completion notice, use the [async CI readback procedure](plan/VALORA_AGENT_OPERATING_PROTOCOL_V2.md#async-ci-and-failure-classification) to verify the run number, attempt, exact commit and mandatory evidence before advancing the Gate.
 
 ### Upload and Mapping Excel
 
