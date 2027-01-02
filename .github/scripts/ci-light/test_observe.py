@@ -18,6 +18,7 @@ class RoutingTests(unittest.TestCase):
         self.write("docs/index.md", "# Documentation\n")
         self.base = self.commit("Initial fixture")
         self.repo = Repository(self.root)
+        self.assertEqual(self.repo.commit(self.base), self.base)
 
     def git(self, *args):
         return subprocess.check_output(
